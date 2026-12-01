@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  # 手动触发：自动递增版本号 → 提交 → 打 tag → 发 Release
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "版本递增方式"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+  # 推 tag 触发：要求 tag 与 manifest 版本一致
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 递增版本 + 发布
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 语法检查
+        run: |
+          set -e
+          for f in src/*.js; do node --check "$f"; done
+          node --check src/vendor/hljs/highlight.min.js
+
+      - name: 递增版本并提交（手动触发）
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -e
+          NEW=$(python tools/bump_version.py ${{ inputs.bump }})
+          echo "VERSION=$NEW" >> "$GITHUB_ENV"
+          echo "新版本：$NEW"
+          # 同步 update.json，客户端更新自检才能看到新版本
+          python - <<'PY'
+          import json, datetime
+          mf = json.load(open('manifest.json', encoding='utf-8'))
+          u = json.load(open('update.json', encoding='utf-8'))
+          u['version'] = mf['version']
+          u['date'] = datetime.date.today().isoformat()
+          with open('update.json', 'w', encoding='utf-8') as f:
+              json.dump(u, f, ensure_ascii=False, indent=2)
+              f.write('\n')
+          print('update.json ->', u['version'])
+          PY
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json update.json
+          git commit -m "chore(release): v$NEW [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: 读取版本（tag 触发）
+        if: github.event_name == 'push'
+        run: |
+          set -e
+          V="${GITHUB_REF_NAME#v}"
+          MF=$(python -c "import json;print(json.load(open('manifest.json',encoding='utf-8'))['version'])")
+          if [ "$V" != "$MF" ]; then
+            echo "::error::tag $GITHUB_REF_NAME 与 manifest 版本 $MF 不一致"
+            exit 1
+          fi
+          UV=$(python -c "import json;print(json.load(open('update.json',encoding='utf-8'))['version'])")
+          if [ "$V" != "$UV" ]; then
+            echo "::warning::update.json 版本是 $UV，与 tag $V 不一致（客户端不会提示这次更新）"
+          fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - name: 打包
+        run: python tools/build.py
+
+      - name: 校验产物
+        run: |
+          python - <<'PY'
+          import glob, os, zipfile
+          zips = glob.glob("dist/*.zip")
+          assert len(zips) == 1, f"期望 1 个 zip，实际 {zips}"
+          z = zipfile.ZipFile(zips[0])
+          print(os.path.basename(zips[0]), len(z.namelist()), "个文件")
+          PY
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: AnswerFloat v${{ env.VERSION }}
+          body: |
+            ## 安装
+
+            1. 下载 `answerfloat-${{ env.VERSION }}.zip` 并解压
+            2. 打开 `edge://extensions`，启用「开发人员模式」
+            3. 「加载解压缩的扩展」→ 选择解压出来的目录
+
+            商店上架请直接用该 zip 上传。
+          files: dist/*.zip
+          generate_release_notes: true
+          draft: false

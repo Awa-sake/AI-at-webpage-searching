@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "store/**"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 校验 + 打包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 校验 manifest.json
+        run: |
+          python - <<'PY'
+          import json, sys
+          mf = json.load(open("manifest.json", encoding="utf-8"))
+          for k in ("name", "version", "manifest_version", "description"):
+              assert mf.get(k), f"缺少字段 {k}"
+          assert mf["manifest_version"] == 3, "必须是 MV3"
+          assert len(mf["description"]) <= 132, "description 超过 132 字符"
+          assert len(mf["name"]) <= 45, "name 超过 45 字符"
+          print("manifest OK:", mf["name"], mf["version"])
+          PY
+
+      - name: JS 语法检查
+        run: |
+          set -e
+          for f in src/*.js; do
+            echo "check $f"
+            node --check "$f"
+          done
+          for f in src/vendor/katex/katex.min.js src/vendor/katex/mhchem.min.js src/vendor/hljs/highlight.min.js; do
+            echo "check $f"
+            node --check "$f"
+          done
+
+      - name: 确认 vendor 补丁仍在
+        run: |
+          grep -q "af-patched" src/vendor/hljs/highlight.min.js \
+            || { echo "highlight.js 补丁丢失：会污染宿主页面，请运行 tools/patch_vendor.py"; exit 1; }
+
+      - name: Python 语法检查
+        run: |
+          python -m py_compile relay/relay.py tools/*.py test/*.py
+
+      - name: 打包
+        run: python tools/build.py
+
+      - name: 校验产物
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          zips = glob.glob("dist/*.zip")
+          assert zips, "没有生成 zip"
+          z = zipfile.ZipFile(zips[0])
+          names = z.namelist()
+          assert "manifest.json" in names
+          assert any(n.endswith("content.js") for n in names)
+          assert any(n.endswith(".woff2") for n in names), "KaTeX 字体没进包"
+          print(f"{zips[0]}: {len(names)} 个文件，OK")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: answerfloat-build
+          path: dist/*.zip
+          retention-days: 14

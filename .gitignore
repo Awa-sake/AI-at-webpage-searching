@@ -1,0 +1,21 @@
+# 构建产物
+dist/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+
+# 本地密钥：绝对不要提交
+relay/config.json
+
+# 测试产物
+test/panel*.png
+test/panel-crop.jpg
+test/panel-math.png
+test/config-page.png
+
+# 系统杂项
+.DS_Store
+Thumbs.db
+desktop.ini

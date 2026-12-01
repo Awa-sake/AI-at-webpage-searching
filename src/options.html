@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>答题悬浮窗 · 配置</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --fg: #1b1f24; --dim: #6b7280;
+    --line: #e3e7ec; --accent: #2563eb; --ok: #16a34a; --err: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --card: #1c2027; --fg: #e6e9ee; --dim: #9aa4b2;
+      --line: #2c323b; --accent: #60a5fa; --ok: #34d399; --err: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px 60px; background: var(--bg); color: var(--fg);
+    font: 14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .page { max-width: 880px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 19px; margin: 0; flex: 1 1 auto; }
+  .badge {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--dim); white-space: nowrap;
+  }
+  .badge.on { color: var(--ok); border-color: currentColor; }
+  .badge.off { color: var(--err); border-color: currentColor; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 20px 20px; margin-bottom: 18px;
+  }
+  .card > h2 {
+    font-size: 14px; margin: 0 0 4px; letter-spacing: .2px;
+  }
+  .card > p.sub { margin: 0 0 14px; color: var(--dim); font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+  .grid .wide { grid-column: 1 / -1; }
+  label.f { display: block; }
+  label.f > span { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+  label.f > small { display: block; color: var(--dim); font-size: 11.5px; margin-top: 4px; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 9px 11px; font: inherit; color: inherit;
+    background: transparent; border: 1px solid var(--line); border-radius: 9px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { min-height: 96px; resize: vertical; font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  button {
+    font: inherit; font-size: 13px; padding: 8px 16px; border-radius: 9px; cursor: pointer;
+    border: 1px solid var(--line); background: transparent; color: inherit;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { opacity: .9; color: #fff; }
+  button.preset { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .chk input { width: 16px; height: 16px; }
+  #log {
+    margin-top: 16px; padding: 10px 12px; border-radius: 9px; background: rgba(127,127,127,.08);
+    font: 12px/1.6 Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+    max-height: 150px; overflow: auto; color: var(--dim);
+  }
+  #log:empty { display: none; }
+  .kbd {
+    font: 11.5px/1 Consolas, monospace; padding: 2px 6px; border: 1px solid var(--line);
+    border-radius: 5px; color: var(--dim);
+  }
+  .note { font-size: 12px; color: var(--dim); margin-top: 10px; }
+  .note b { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>答题助手 · 配置</h1>
+    <span class="badge" id="relayBadge">中继：检测中…</span>
+    <span class="badge" id="demoBadge">模式：—</span>
+  </header>
+
+  <!-- 0. 连接方式 -->
+  <section class="card">
+    <h2>连接方式</h2>
+    <p class="sub">决定扩展把请求发到哪里。发布版默认直连；本地开发用中继可把 Key 留在浏览器之外。</p>
+    <div class="grid">
+      <label class="f">
+        <span>请求路径</span>
+        <select id="connMode">
+          <option value="relay">本地中继（127.0.0.1:8787，Key 存在 relay/config.json）</option>
+          <option value="direct">直连 API（扩展直接请求上游，Key 存浏览器）</option>
+        </select>
+        <small id="connHint">中继模式需要本机运行 <code>python relay/relay.py</code>。</small>
+      </label>
+    </div>
+  </section>
+
+  <!-- 1a. 直连 API -->
+  <section class="card" id="cardDirect" hidden>
+    <h2>直连 API</h2>
+    <p class="sub">任何 OpenAI 兼容端点。Key 保存在 <code>chrome.storage.local</code>（仅本机、不同步）。</p>
+    <div class="grid">
+      <label class="f wide">
+        <span>Base URL</span>
+        <input id="directBase" type="text" placeholder="https://api.deepseek.com/v1">
+        <small>会请求 <code>BASE/chat/completions</code>。例：DeepSeek <code>https://api.deepseek.com/v1</code>、通义 <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>、Ollama <code>http://127.0.0.1:11434/v1</code></small>
+      </label>
+      <label class="f">
+        <span>模型</span>
+        <input id="directModel" type="text" list="modelList" placeholder="DeepSeek-V4.1-Flash">
+        <small>必须是网关里精确的 id（大小写敏感），点下面「拉取模型列表」选。</small>
+      </label>
+      <label class="f">
+        <span>API Key</span>
+        <input id="directKey" type="password" autocomplete="off" placeholder="留空表示不修改，直接粘贴 sk-... 即可">
+        <small id="directKeyHint">当前：未设置</small>
+      </label>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSaveDirect">保存直连配置</button>
+      <button id="btnTestDirect">测试直连</button>
+      <button id="btnFetchModels">拉取模型列表</button>
+      <button id="btnClearDirectKey">清除 Key</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="note" style="margin:0">快速填入常见服务：</span>
+      <button class="preset" data-base="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek 官方</button>
+      <button class="preset" data-base="https://dashscope.aliyuncs.com/compatible-mode/v1" data-model="qwen-plus">通义千问</button>
+      <button class="preset" data-base="https://api.siliconflow.cn/v1" data-model="deepseek-ai/DeepSeek-V3">硅基流动</button>
+      <button class="preset" data-base="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b">本地 Ollama</button>
+    </div>
+    <datalist id="modelList"></datalist>
+    <div class="note">
+      <b>注意</b>：直连模式下 Key 存在浏览器本地，任何能操作这台电脑的人都能读到；多人共用电脑建议用中继模式。
+    </div>
+  </section>
+
+  <!-- 1b. 模型与上游（写进 relay/config.json） -->
+  <section class="card" id="cardRelay">
+    <h2>模型与上游（中继）</h2>
+    <p class="sub">这部分保存在本机 <code>relay/config.json</code>，API Key 不进浏览器。改完点「保存到中继」。</p>
+    <div class="grid">
+      <label class="f wide">
+        <span>上游地址（OpenAI 兼容）</span>
+        <input id="upstream" type="text" placeholder="https://api.deepseek.com/v1">
+        <small>例：DeepSeek <code>https://api.deepseek.com/v1</code>、通义 <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>、Ollama <code>http://127.0.0.1:11434/v1</code></small>
+      </label>
+      <label class="f">
+        <span>模型</span>
+        <input id="model" type="text" placeholder="DeepSeek-V4.1-Flash">
+        <small>以这里为准：中继会用自己的模型名覆盖请求里的模型名，避免扩展默认值把上游打错。</small>
+      </label>
+      <label class="f">
+        <span>API Key</span>
+        <input id="apiKey" type="password" autocomplete="off" placeholder="留空表示不修改，直接粘贴 sk-... 即可">
+        <small id="keyHint">当前：未设置</small>
+      </label>
+      <label class="f">
+        <span>temperature</span>
+        <input id="temperature" type="number" min="0" max="2" step="0.1">
+      </label>
+      <label class="f">
+        <span>max_tokens</span>
+        <input id="maxTokens" type="number" min="64" max="8192" step="64">
+      </label>
+      <label class="f">
+        <span>请求超时（秒）</span>
+        <input id="timeout" type="number" min="10" max="600" step="10">
+      </label>
+      <div class="f" style="display:flex;align-items:flex-end">
+        <label class="chk"><input id="vision" type="checkbox"><span>该模型支持图片输入</span></label>
+      </div>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSaveRelay">保存到中继</button>
+      <button id="btnTest">测试连通</button>
+      <button id="btnReload">重新读取</button>
+    </div>
+    <div class="note">
+      <b>图片题必须用视觉模型</b>。当前 <code>DeepSeek-V4.1-Flash</code>（agi.tongji.edu.cn）实测支持图片输入；若换成纯文本模型，图片路径会返回 400，文本路径不受影响。
+    </div>
+  </section>
+
+  <!-- 2. 扩展行为（chrome.storage.sync） -->
+  <section class="card">
+    <h2>扩展行为</h2>
+    <p class="sub">保存在浏览器扩展存储里，跟着账号同步。</p>
+    <div class="grid">
+      <label class="f">
+        <span>中继地址</span>
+        <input id="relay" type="text" placeholder="http://127.0.0.1:8787">
+      </label>
+      <label class="f">
+        <span>一键解题策略</span>
+        <select id="defaultMode">
+          <option value="auto">auto：选区 → 图片 → 正文</option>
+          <option value="selection">只用选区</option>
+          <option value="page">只用整页正文</option>
+          <option value="shot">总是框选截屏</option>
+        </select>
+      </label>
+      <label class="f">
+        <span>正文截断字符数</span>
+        <input id="maxChars" type="number" min="500" max="30000" step="500">
+      </label>
+      <label class="f">
+        <span>缓存有效期（天）</span>
+        <input id="cacheDays" type="number" min="0" max="90" step="1">
+      </label>
+      <div class="f" style="display:flex;flex-direction:column;gap:10px;justify-content:center">
+        <label class="chk"><input id="autoOpen" type="checkbox"><span>打开页面即展开悬浮窗</span></label>
+        <label class="chk"><input id="cache" type="checkbox"><span>相同题目命中缓存直接回放</span></label>
+      </div>
+      <label class="f wide">
+        <span>系统提示词</span>
+        <textarea id="systemPrompt" spellcheck="false"></textarea>
+      </label>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSaveBrowser">保存浏览器设置</button>
+      <button id="btnToggleTab">在本窗口网页呼出悬浮窗</button>
+      <button id="btnProbeRender">检测渲染组件</button>
+      <button id="btnDefaults">恢复默认</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="badge" id="renderBadge">渲染组件：未检测</span>
+      <span class="note" style="margin:0">检测当前窗口某个网页标签页里 content script 的版本与 KaTeX / mhchem / highlight.js 状态。</span>
+    </div>
+    <div class="note">快捷键 <span class="kbd">Ctrl+Shift+Y</span> 开关悬浮窗，可在 <code>edge://extensions/shortcuts</code> 改。装扩展之前就开着的标签页需要刷新一次（或用上面的按钮直接注入）。</div>
+  </section>
+
+  <!-- 3. 专家模式 -->
+  <section class="card">
+    <h2>专家模式</h2>
+    <p class="sub">开启后，回答会按「考点定位 → 知识点讲解 → 详细解答 → 易错点与验证 → 延伸」展开，适合真正想弄懂一道题的时候。</p>
+    <div class="grid">
+      <div class="f" style="display:flex;align-items:flex-end">
+        <label class="chk"><input id="expertMode" type="checkbox"><span>默认开启专家模式（面板上的「专家」开关也能切）</span></label>
+      </div>
+      <label class="f">
+        <span>专家模式 max_tokens</span>
+        <input id="expertMaxTokens" type="number" min="1024" max="32768" step="512">
+        <small>专家回答更长，建议 16384；推理模型要留够思考预算，长题可按需再调大。</small>
+      </label>
+      <label class="f wide">
+        <span>专家模式提示词</span>
+        <textarea id="expertPrompt" spellcheck="false" style="min-height:150px"></textarea>
+        <small>保留五个小标题结构效果最好；改成你自己的模板也可以。</small>
+      </label>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSaveExpert">保存专家模式设置</button>
+      <button id="btnExpertDefault">恢复默认提示词</button>
+    </div>
+  </section>
+
+  <!-- 4. 更新 -->
+  <section class="card">
+    <h2>更新自检</h2>
+    <p class="sub">从你指定的地址读取版本号（<code>update.json</code>），比当前版本新就提示升级。只读取 JSON，不会自动安装、不执行任何远程代码。</p>
+    <div class="grid">
+      <label class="f wide">
+        <span>更新源（update.json 的 URL）</span>
+        <input id="updateUrl" type="text" placeholder="https://raw.githubusercontent.com/<你>/answer-float-ext/main/update.json">
+        <small>必须是 https；本机调试可用 http://127.0.0.1:8899/update.json。留空 = 关闭检查。</small>
+      </label>
+      <label class="f">
+        <span>检查间隔（小时）</span>
+        <input id="updateIntervalHours" type="number" min="1" max="168" step="1">
+      </label>
+      <div class="f" style="display:flex;align-items:flex-end">
+        <label class="chk"><input id="autoCheckUpdate" type="checkbox"><span>打开面板时自动检查</span></label>
+      </div>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnSaveUpdate">保存更新设置</button>
+      <button id="btnCheckUpdate">立即检查更新</button>
+      <button id="btnClearSkip">清除「忽略的版本」</button>
+      <span class="badge" id="updateBadge">当前 v—</span>
+    </div>
+    <div class="note" id="updateResult"></div>
+  </section>
+
+  <!-- 5. 缓存 -->
+  <section class="card">
+    <h2>结果缓存</h2>
+    <p class="sub">同一题干（或同一张截图）命中缓存时不再请求模型，省 token 也更快。</p>
+    <div class="row" style="margin-top:0">
+      <span class="badge" id="cacheStat">统计中…</span>
+      <button id="btnCacheClear">清空缓存</button>
+      <button id="btnCacheStat">刷新统计</button>
+    </div>
+  </section>
+
+  <div id="log"></div>
+</div>
+<script src="options.js"></script>
+</body>
+</html>
