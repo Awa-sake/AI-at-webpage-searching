@@ -271,7 +271,7 @@ python tools/bump_version.py     # 版本递增：patch（默认）/ minor / maj
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push 到 main / PR / 手动 | manifest 校验 → JS `node --check` → **确认 hljs 补丁还在** → Python 编译 → 打包 → 校验 zip 里有 manifest/JS/字体 → 上传 artifact |
-| `.github/workflows/release.yml` | 手动（选 patch/minor/major）或推 `v*` tag | 递增版本并提交（`[skip ci]`）→ 打包 → 建 GitHub Release 附 zip |
+| `.github/workflows/release.yml` | 手动（选 patch/minor/major）或推 `v*` tag | 递增版本并提交（`[skip ci]`）→ **同步 update.json 版本** → 打包 → 建 GitHub Release 附 zip |
 
 手动发布流程：
 
@@ -279,8 +279,17 @@ python tools/bump_version.py     # 版本递增：patch（默认）/ minor / maj
 Actions → Release → Run workflow → bump 选 patch/minor/major → 运行
 ```
 
-它会自动：改 `manifest.json` 版本 → `chore(release): v1.1.1 [skip ci]` 提交 → 打 `v1.1.1` tag → 发 Release（带安装说明和 zip）。
+它会自动：改 `manifest.json` 版本 → 同步 `update.json` → `chore(release): v1.3.3 [skip ci]` 提交 → 打 `v1.3.3` tag → 发 Release（带安装说明和 zip）。
 推 tag 触发时会校验 tag 与 manifest 版本是否一致，不一致直接失败。
+
+### 版本与 tag 约定
+
+| 类型 | 格式 | 来源 |
+|---|---|---|
+| 自动发布 | `vX.Y.Z`（小写） | `release.yml` 生成，如 `v1.3.3` |
+| 历史发布 | `V1.0.0` / `V1.1.0` / `V1.3.0`（大写） | 早期手工上传，保留不动 |
+
+Git tag 大小写敏感，两套可共存；`/releases/latest` 始终指向最新一次发布，所以 `update.json` 里的下载地址不用随版本改。
 
 > 注意：`relay/config.json`（含真实 API Key）已在 `.gitignore` 里，不会进仓库；提交前请确认 `git status` 里没有它。
 
