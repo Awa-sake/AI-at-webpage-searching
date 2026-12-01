@@ -78,7 +78,7 @@ Edge / Chromium (Manifest V3) 扩展。选中或截取网页上的题目，在�
   "version": "1.3.2",
   "date": "2026-12-01",
   "notes": "新增更新自检……",
-  "url": "https://github.com/<你>/answer-float-ext/releases/latest"
+  "url": "https://github.com/Awa-sake/AI-at-webpage-searching/releases/latest"
 }
 ```
 
@@ -94,7 +94,7 @@ Edge / Chromium (Manifest V3) 扩展。选中或截取网页上的题目，在�
 配置页 →「更新自检」→ 更新源填 `update.json` 的可访问地址，例如：
 
 ```
-https://raw.githubusercontent.com/<你>/answer-float-ext/main/update.json
+https://raw.githubusercontent.com/Awa-sake/AI-at-webpage-searching/main/update.json
 ```
 
 保存后点 **立即检查更新** 验证。
