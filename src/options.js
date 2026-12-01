@@ -7,7 +7,8 @@ const DEFAULTS = {
   directModel: "deepseek-chat",
   maxChars: 6000,
   autoOpen: false,
-  updateUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
+  updateUrl: "https://awa-sake.github.io/AI-at-webpage-searching/update.json",
+  updateFallbackUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
   autoCheckUpdate: true,
   skippedVersion: "",
   updateIntervalHours: 6,
@@ -353,6 +354,7 @@ async function loadBrowser() {
   $("expertMaxTokens").value = cfg.expertMaxTokens || DEFAULTS.expertMaxTokens;
   $("expertPrompt").value = cfg.expertPrompt || DEFAULTS.expertPrompt;
   $("updateUrl").value = cfg.updateUrl || "";
+  $("updateFallbackUrl").value = cfg.updateFallbackUrl || "";
   $("autoCheckUpdate").checked = cfg.autoCheckUpdate !== false;
   $("updateIntervalHours").value = cfg.updateIntervalHours || 6;
   $("updateBadge").textContent = `当前 v${chrome.runtime.getManifest().version}` +
@@ -376,6 +378,7 @@ async function saveBrowser() {
     expertMaxTokens: Math.max(1024, Math.min(32768, Number($("expertMaxTokens").value) || DEFAULTS.expertMaxTokens)),
     expertPrompt: $("expertPrompt").value.trim() || DEFAULTS.expertPrompt,
     updateUrl: $("updateUrl").value.trim(),
+    updateFallbackUrl: $("updateFallbackUrl").value.trim(),
     autoCheckUpdate: $("autoCheckUpdate").checked,
     updateIntervalHours: Math.max(1, Math.min(168, Number($("updateIntervalHours").value) || 6))
   });
@@ -387,6 +390,7 @@ async function saveBrowser() {
 async function saveUpdate() {
   await chrome.storage.sync.set({
     updateUrl: $("updateUrl").value.trim(),
+    updateFallbackUrl: $("updateFallbackUrl").value.trim(),
     autoCheckUpdate: $("autoCheckUpdate").checked,
     updateIntervalHours: Math.max(1, Math.min(168, Number($("updateIntervalHours").value) || 6))
   });

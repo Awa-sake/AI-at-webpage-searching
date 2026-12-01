@@ -34,7 +34,8 @@ const DEFAULTS = {
   autoOpen: false,
   // ---- 更新自检 ----
   // 默认指向 jsDelivr 镜像（国内可直连；raw.githubusercontent.com 常被墙）
-  updateUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
+  updateUrl: "https://awa-sake.github.io/AI-at-webpage-searching/update.json",
+  updateFallbackUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
   autoCheckUpdate: true,
   skippedVersion: "",
   updateIntervalHours: 6,
@@ -73,11 +74,16 @@ function cmpVer(a, b) {
  */
 async function checkUpdate(force) {
   const cfg = await getCfg();
-  const url = String(cfg.updateUrl || "").trim();
   const current = chrome.runtime.getManifest().version;
-  if (!url) return { ok: false, reason: "no-url", current };
-  if (!/^https:\/\//i.test(url) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url)) {
-    return { ok: false, reason: "insecure-url", current };
+  const isSafe = (u) =>
+    /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(u);
+  // 主源 + 兜底源（jsDelivr 的 @main 有小时级缓存，Pages 更快）
+  const urls = [cfg.updateUrl, cfg.updateFallbackUrl]
+    .map((s) => String(s || "").trim())
+    .filter((u) => u && isSafe(u));
+  if (!urls.length) {
+    const anyUrl = String(cfg.updateUrl || "").trim() || String(cfg.updateFallbackUrl || "").trim();
+    return { ok: false, reason: anyUrl ? "insecure-url" : "no-url", current };
   }
 
   // 节流：非强制时，intervalHours 内不重复请求
@@ -91,40 +97,41 @@ async function checkUpdate(force) {
     }
   }
 
-  try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 8000);
-    const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
-    clearTimeout(timer);
-    if (!r.ok) return { ok: false, reason: `http-${r.status}`, current };
-    const text = (await r.text()).slice(0, 20000);
-    const j = JSON.parse(text);
-    const latest = String(j.version || "").trim();
-    if (!parseVer(latest)) return { ok: false, reason: "bad-manifest", current };
+  // 依次尝试主源与兜底源；任一成功即返回
+  let lastReason = "";
+  for (const url of urls) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
+      clearTimeout(timer);
+      if (!r.ok) { lastReason = `http-${r.status}`; continue; }
+      const text = (await r.text()).slice(0, 20000);
+      const j = JSON.parse(text);
+      const latest = String(j.version || "").trim();
+      if (!parseVer(latest)) { lastReason = "bad-manifest"; continue; }
 
-    await chrome.storage.local.set({ [UPDATE_CHECKED_AT]: Date.now() });
+      await chrome.storage.local.set({ [UPDATE_CHECKED_AT]: Date.now() });
 
-    if (cmpVer(latest, current) <= 0 || latest === String(cfg.skippedVersion || "")) {
-      await chrome.storage.local.remove(UPDATE_KEY);
-      return { ok: true, current, latest, update: null };
+      if (cmpVer(latest, current) <= 0 || latest === String(cfg.skippedVersion || "")) {
+        await chrome.storage.local.remove(UPDATE_KEY);
+        return { ok: true, current, latest, update: null, source: url };
+      }
+
+      const info = {
+        version: latest,
+        notes: String(j.notes || "").slice(0, 500),
+        url: String(j.url || "").slice(0, 500),
+        date: String(j.date || "").slice(0, 40),
+        ts: Date.now()
+      };
+      await chrome.storage.local.set({ [UPDATE_KEY]: info });
+      return { ok: true, current, latest, update: info, source: url };
+    } catch (e) {
+      lastReason = e.name === "AbortError" ? "timeout" : String(e.message || e);
     }
-
-    const info = {
-      version: latest,
-      notes: String(j.notes || "").slice(0, 500),
-      url: String(j.url || "").slice(0, 500),
-      date: String(j.date || "").slice(0, 40),
-      ts: Date.now()
-    };
-    await chrome.storage.local.set({ [UPDATE_KEY]: info });
-    return { ok: true, current, latest, update: info };
-  } catch (e) {
-    return {
-      ok: false,
-      current,
-      reason: e.name === "AbortError" ? "timeout" : String(e.message || e)
-    };
   }
+  return { ok: false, current, reason: lastReason || "all-failed" };
 }
 
 /**
