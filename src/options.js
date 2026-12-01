@@ -7,7 +7,7 @@ const DEFAULTS = {
   directModel: "deepseek-chat",
   maxChars: 6000,
   autoOpen: false,
-  updateUrl: "",
+  updateUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
   autoCheckUpdate: true,
   skippedVersion: "",
   updateIntervalHours: 6,

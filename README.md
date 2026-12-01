@@ -94,10 +94,15 @@ Edge / Chromium (Manifest V3) 扩展。选中或截取网页上的题目，在�
 配置页 →「更新自检」→ 更新源填 `update.json` 的可访问地址，例如：
 
 ```
-https://raw.githubusercontent.com/Awa-sake/AI-at-webpage-searching/main/update.json
+https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json
 ```
 
 保存后点 **立即检查更新** 验证。
+
+> **国内网络注意**：
+aw.githubusercontent.com 与 github.com/.../raw/... 常被墙（实测 15s 超时），
+> 用 jsDelivr 镜像最稳：https://cdn.jsdelivr.net/gh/<用户>/<仓库>@main/update.json（实测 ~0.6s）。
+> 扩展默认就用这个地址。jsDelivr 对 @main 有缓存（通常数小时），发版后客户端可能延迟看到，属正常。
 
 ### 3. 行为与安全边界
 

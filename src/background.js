@@ -33,8 +33,8 @@ const DEFAULTS = {
     "不确定的地方明确说明缺什么，不要编造。",
   autoOpen: false,
   // ---- 更新自检 ----
-  // 指向你自己托管的 update.json（格式见 README）。留空则关闭检查。
-  updateUrl: "",
+  // 默认指向 jsDelivr 镜像（国内可直连；raw.githubusercontent.com 常被墙）
+  updateUrl: "https://cdn.jsdelivr.net/gh/Awa-sake/AI-at-webpage-searching@main/update.json",
   autoCheckUpdate: true,
   skippedVersion: "",
   updateIntervalHours: 6,
