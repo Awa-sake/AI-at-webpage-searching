@@ -1,5 +1,5 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "date": "2026-12-01",
   "notes": "新增更新自检：可从镜像源检查新版本并提示升级；修复若干细节。",
   "url": "https://github.com/Awa-sake/AI-at-webpage-searching/releases/latest"

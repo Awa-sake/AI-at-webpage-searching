@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "答题助手 AnswerFloat",
   "short_name": "AnswerFloat",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "选中或截取网页题目，在悬浮窗中流式生成解答；支持文字、图片、公式与推理模型。",
   "icons": {
     "16": "icons/icon16.png",
