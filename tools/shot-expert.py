@@ -36,8 +36,10 @@ def main():
     ws_opt.call("Runtime.enable")
     eval_js(ws_opt, """
       (async () => {
-        await chrome.storage.sync.set({expertMode:true, cache:false, mode:'relay',
-          relay:'http://127.0.0.1:8787', autoOpen:true});
+        await chrome.storage.sync.set({expertMode:true, cache:false, mode:'direct',
+          directBase:'http://127.0.0.1:8898/v1', directModel:'deepseek-chat',
+          autoOpen:true});
+        await chrome.runtime.sendMessage({type:'AF_SET_DIRECT_KEY', key:'sk-mock-shot'});
         await chrome.runtime.sendMessage({type:'AF_CACHE_CLEAR'});
         return 1;
       })()

@@ -75,6 +75,93 @@
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  /* ---------------- 分区渲染（sheet 式标签页） ---------------- */
+
+  let activeSec = 0;          // 当前选中的分区
+  let userPickedTab = false;  // 用户手动点过标签后，不再自动跟随
+  let lastAnswerText = "";    // 完整答案原文，供复制/重渲染
+
+  /** 按 ## / ### 标题切段；不足 2 段返回 null（不显示标签） */
+  function splitSections(text) {
+    const re = /^#{2,3}\s+(.+)$/gm;
+    const marks = [];
+    let m;
+    while ((m = re.exec(text))) marks.push({ idx: m.index, title: m[1].trim(), len: m[0].length });
+    if (marks.length < 2) return null;
+
+    const out = [];
+    const pre = text.slice(0, marks[0].idx).trim();
+    if (pre) out.push({ title: "概述", body: pre });
+    for (let i = 0; i < marks.length; i++) {
+      const start = marks[i].idx + marks[i].len;
+      const end = i + 1 < marks.length ? marks[i + 1].idx : text.length;
+      out.push({ title: marks[i].title, body: text.slice(start, end).trim() });
+    }
+    return out.length >= 2 ? out : null;
+  }
+
+  /** 标签文字：去掉「一、」「1.」前缀，最多 8 个字 */
+  function shortTitle(t) {
+    const s = String(t)
+      .replace(/^[（(]?[一二三四五六七八九十]+[)）、.．]\s*/, "")
+      .replace(/^\d+[、.．)]\s*/, "")
+      .replace(/[:：].*$/, "")
+      .trim();
+    return (s || t).slice(0, 8);
+  }
+
+  function renderAnswer(text, streaming) {
+    lastAnswerText = text;
+    const secs = splitSections(text);
+    if (!secs) {
+      return mdToHtml(text) + (streaming ? `<span class="caret"></span>` : "");
+    }
+    // 流式时自动跟随最后一段；用户点过标签后固定在他选的那段
+    if (!userPickedTab) activeSec = streaming ? secs.length - 1 : Math.min(activeSec, secs.length - 1);
+    if (activeSec >= secs.length) activeSec = secs.length - 1;
+    if (activeSec < 0) activeSec = 0;
+
+    const tabs = secs.map((s, i) =>
+      `<button class="tab${i === activeSec ? " on" : ""}" data-tab="${i}" ` +
+      `title="${esc(s.title)}">${i + 1}. ${esc(shortTitle(s.title))}</button>`
+    ).join("");
+
+    const isLast = activeSec === secs.length - 1;
+    const body = mdToHtml(secs[activeSec].body) +
+      (streaming && isLast ? `<span class="caret"></span>` : "");
+    return `<div class="tabs">${tabs}</div><div class="tabpane">${body}</div>`;
+  }
+
+  /** 让当前活动标签始终可见（标签多了会横向滚动） */
+  function scrollActiveTabIntoView() {
+    const bar = ui && ui.out && ui.out.querySelector("#afanswer .tabs");
+    const on = bar && bar.querySelector(".tab.on");
+    if (!bar || !on) return;
+    const left = on.offsetLeft;
+    const right = left + on.offsetWidth;
+    if (left < bar.scrollLeft) bar.scrollLeft = Math.max(0, left - 6);
+    else if (right > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollLeft = right - bar.clientWidth + 6;
+    }
+  }
+
+  /** 复制用：把**所有分区**拼成纯文本（不是只复制当前标签页） */
+  function fullAnswerText() {    if (!lastAnswerText) {
+      const ans = ui.out.querySelector("#afanswer");
+      return ans ? ans.innerText : ui.out.innerText;
+    }
+    const d = document.createElement("div");
+    const secs = splitSections(lastAnswerText);
+    if (!secs) {
+      d.innerHTML = mdToHtml(lastAnswerText);
+    } else {
+      d.innerHTML = secs
+        .map((s) => `<div>${esc(s.title)}</div>` + mdToHtml(s.body))
+        .join("");
+    }
+    return d.innerText;
+  }
+
   // 代码高亮：只在最终渲染后跑一次，避免流式期间反复重排
   function highlightCode(root) {
     if (!HLJS || !root) return;
@@ -496,6 +583,28 @@
   }
   @keyframes af-blink { 50% { opacity: 0; } }
 
+  /* 分区标签（sheet 式）：专家模式把五段拆成可切换的标签页 */
+  .tabs {
+    display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px;
+    border-bottom: 1px solid var(--af-line); margin-bottom: 8px;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto; font: inherit; font-size: 11px; line-height: 1;
+    padding: 5px 9px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--af-line); background: transparent; color: var(--af-muted);
+    transition: color .12s, border-color .12s, background .12s;
+  }
+  .tab:hover { color: var(--af-fg); border-color: var(--af-accent); }
+  .tab.on {
+    color: #fff; font-weight: 600; border-color: transparent;
+    background: linear-gradient(135deg, var(--af-accent), var(--af-accent-2));
+  }
+  .tab .n { opacity: .65; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .tabpane { animation: af-fade .12s ease-out; }
+  @keyframes af-fade { from { opacity: .55; } }
+
   .thumb {
     display: block; max-width: 100%; max-height: 150px; margin: 0 0 10px;
     border: 1px solid var(--af-line); border-radius: 8px;
@@ -779,8 +888,21 @@
     });
     ui.btnAuto.addEventListener("click", () => autoAsk());
 
-    // 缓存命中后的「重新生成」/ 错误提示里的重试
+    // 缓存命中后的「重新生成」/ 错误提示里的重试 / 分区标签切换
     ui.out.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-tab]");
+      if (tab) {
+        activeSec = Number(tab.dataset.tab) || 0;
+        userPickedTab = true;
+        const box = ui.out.querySelector("#afanswer");
+        if (box && lastAnswerText) {
+          box.innerHTML = renderAnswer(lastAnswerText, streaming);
+          highlightCode(box);
+          scrollActiveTabIntoView();
+          ui.out.scrollTop = 0;
+        }
+        return;
+      }
       const t = e.target.closest("[data-regen]");
       if (t && lastAsk) ask(lastAsk.mode, lastAsk.image, true);
     });
@@ -813,8 +935,8 @@
     ui.btnStop.addEventListener("click", stop);
     ui.btnCopy.addEventListener("click", async () => {
       try {
-        const ans = ui.out.querySelector("#afanswer");
-        await navigator.clipboard.writeText(ans ? ans.innerText : ui.out.innerText);
+        // 复制全部五个分区，而不是当前标签页
+        await navigator.clipboard.writeText(fullAnswerText());
         ui.btnCopy.title = "已复制";
         ui.btnCopy.style.color = "var(--af-ok)";
         setTimeout(() => {
@@ -970,6 +1092,10 @@
     if (streaming) stop();
     ensure();
     lastAsk = { mode, image };
+    // 新一次提问：重置分区状态
+    activeSec = 0;
+    userPickedTab = false;
+    lastAnswerText = "";
 
     const st = await checkConfigured();
     if (!st.configured) {
@@ -1070,7 +1196,8 @@
       if (m.type === "delta") {
         if (!acc && rwrap && !rwrap.hidden) rwrap.dataset.collapsed = "1"; // 答案开始输出→折叠思考
         acc += m.text;
-        box.innerHTML = mdToHtml(acc) + `<span class="caret"></span>`;
+        box.innerHTML = renderAnswer(acc, true);
+        scrollActiveTabIntoView();
         ui.out.scrollTop = ui.out.scrollHeight;
       } else if (m.type === "done") {
         streaming = false;
@@ -1081,13 +1208,17 @@
             `<div class="errbox"><b>没有收到内容</b><br>` +
             `<span class="hint">检查本地中继是否在运行，或模型是否把 token 用在了推理上。</span></div>`;
         } else if (m.cached) {
+          if (!userPickedTab) activeSec = 0;
           box.innerHTML =
             `<div class="status" style="margin-bottom:6px">来自缓存<button class="mini" data-regen="1">重新生成</button></div>` +
-            mdToHtml(acc);
+            renderAnswer(acc, false);
           highlightCode(box);
         } else {
-          box.innerHTML = mdToHtml(acc);
+          // 流式期间自动跟随最后一段；结束后回到第 1 段，符合「sheet1 先看」的直觉
+          if (!userPickedTab) activeSec = 0;
+          box.innerHTML = renderAnswer(acc, false);
           highlightCode(box);
+          scrollActiveTabIntoView();
           // 兜底：内容里有公式语法但一个公式都没渲染出来 → 说明引擎没加载
           const looksMath = /\\\(|\\\[|\$\$|\$[^$\n]+\$/.test(acc);
           if (!KATEX && looksMath) {
