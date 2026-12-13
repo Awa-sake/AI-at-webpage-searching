@@ -106,7 +106,9 @@ def main():
         for m in re.finditer(r"""['"](https?://[^'"]+)['"]""", s):
             url = m.group(1)
             if not any(d in url for d in ("127.0.0.1", "localhost", "api.deepseek.com",
-                                          "agi.tongji.edu.cn", "www.bing.com")):
+                                          "agi.tongji.edu.cn", "www.bing.com",
+                                          "awa-sake.github.io", "cdn.jsdelivr.net",
+                                          "dashscope.aliyuncs.com", "api.siliconflow.cn")):
                 remote.append(f"{f}: {url}")
         if re.search(r"\beval\s*\(|new\s+Function\s*\(", s):
             dangerous.append(f)

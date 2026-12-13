@@ -6,7 +6,7 @@
 |---|---|
 | 名称 | 答题助手 AnswerFloat |
 | 短名称 | AnswerFloat |
-| 版本 | 1.3.2 |
+| 版本 | 1.5.0 |
 | 分类 | 生产工具 / 教育 |
 | 语言 | 简体中文 |
 | 包大小 | 约 429 KB（内置 KaTeX + mhchem + highlight.js 及数学字体） |

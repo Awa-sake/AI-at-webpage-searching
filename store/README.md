@@ -22,13 +22,13 @@ store/
 
 上传产物在 `dist/`：
 
-- `dist/answerfloat-1.3.2.zip` —— 商店上传包（manifest + src + icons + vendor），约 429 KB
+- `dist/answerfloat-1.5.0.zip` —— 商店上传包（manifest + src + icons + vendor），约 429 KB
 - `dist/unpacked/` —— 同内容的目录版，用于本地「加载解压缩的扩展」验收
 
 ## 提交步骤（Edge 加载项）
 
 1. 打开 <https://partner.microsoft.com/dashboard/microsoftedge/>
-2. 「新建扩展」→ 上传 `dist/answerfloat-1.0.0.zip`
+2. 「新建扩展」→ 上传 `dist/answerfloat-1.5.0.zip`
 3. 填写 `listing-zh.md` 里的名称 / 简短说明 / 详细说明
 4. 上传 `icon300.png` 与 `screenshots/` 里的 1280×800 截图
 5. 隐私：把 `privacy.md` 托管到任意可公开访问的地址（GitHub Pages / Gist raw 均可），把 URL 填进「隐私政策 URL」
@@ -42,7 +42,7 @@ store/
 
 ## 提交前自查
 
-- [x] `manifest.json` 版本号 1.3.2，`description` ≤ 132 字符
+- [x] `manifest.json` 版本号 1.5.0，`description` ≤ 132 字符
 - [x] 图标齐全（16/32/48/128），无缺文件
 - [x] 无远程代码：KaTeX / mhchem / highlight.js 全部本地打包，不加载任何 CDN
 - [x] highlight.js 已打补丁（不会影响宿主页面）
