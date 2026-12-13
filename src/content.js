@@ -508,11 +508,40 @@
     .updatebar { color: #93c5fd; background: #12203a; border-bottom-color: #1e3a8a; }
   }
 
+  /* ---------- 自定义背景 ---------- */
+  .bgambient {
+    position: absolute; inset: -12%; z-index: 0; pointer-events: none;
+    background-size: cover; background-position: center;
+    filter: blur(var(--bg-blur, 28px)) saturate(1.25);
+    opacity: var(--bg-amb, .55);
+    transform: scale(1.08);
+  }
+  .bgambient[hidden] { display: none !important; }
+  .content { position: relative; flex: 1 1 auto; overflow: hidden; display: flex; }
+  .bg {
+    position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background-size: cover;
+    background-position: var(--bg-pos, 50% 50%);
+  }
+  .bg[hidden] { display: none !important; }
+  .bg::after {
+    content: ""; position: absolute; inset: 0;
+    background: var(--af-bg); opacity: var(--bg-scrim-a, .85);
+  }
+  /* 有背景时给正文加一点投影，进一步保证可读性 */
+  .wrap[data-bg="1"] .out { text-shadow: 0 1px 2px rgba(255,255,255,.6); }
+  @media (prefers-color-scheme: dark) {
+    .wrap[data-bg="1"] .out { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  }
+  .bar, .content, .foot, .warnbar, .updatebar { position: relative; z-index: 1; }
+
   /* ---------- 内容区 ---------- */
   .out {
     flex: 1 1 auto; overflow: auto; padding: 14px 14px 6px;
     word-break: break-word; overscroll-behavior: contain;
     scrollbar-width: thin;
+    /* 关键：必须定位并抬到背景层之上，否则遮罩会盖住文字 */
+    position: relative; z-index: 1;
   }
   .out::-webkit-scrollbar { width: 8px; }
   .out::-webkit-scrollbar-thumb { background: var(--af-line); border-radius: 8px; }
@@ -779,15 +808,19 @@
         </div>
         <div class="warnbar" id="afwarn" hidden></div>
         <div class="updatebar" id="afupdate" hidden></div>
-        <div class="out" id="out">
-          <div class="empty" id="empty">
-            <h3>把题目交给我</h3>
-            <ul>
-              <li><span class="k">选区</span><span>框选题干后点「选区」，最准也最省 token</span></li>
-              <li><span class="k">截屏</span><span>图片题 / Canvas / PDF 用「截屏」框一下</span></li>
-              <li><span class="k">本页</span><span>直接点「本页」，自动挑出题干段落</span></li>
-              <li><span class="k">粘贴</span><span>Win+Shift+S 截图后，在面板里 <kbd>Ctrl</kbd>+<kbd>V</kbd></span></li>
-            </ul>
+        <div class="bgambient" id="afbgamb" hidden></div>
+        <div class="content">
+          <div class="bg" id="afbg" hidden></div>
+          <div class="out" id="out">
+            <div class="empty" id="empty">
+              <h3>把题目交给我</h3>
+              <ul>
+                <li><span class="k">选区</span><span>框选题干后点「选区」，最准也最省 token</span></li>
+                <li><span class="k">截屏</span><span>图片题 / Canvas / PDF 用「截屏」框一下</span></li>
+                <li><span class="k">本页</span><span>直接点「本页」，自动挑出题干段落</span></li>
+                <li><span class="k">粘贴</span><span>Win+Shift+S 截图后，在面板里 <kbd>Ctrl</kbd>+<kbd>V</kbd></span></li>
+              </ul>
+            </div>
           </div>
         </div>
         <div class="foot" id="foot">
@@ -822,7 +855,9 @@
       btnMin: shadow.getElementById("btnMin"),
       btnClose: shadow.getElementById("btnClose"),
       warn: shadow.getElementById("afwarn"),
-      update: shadow.getElementById("afupdate")
+      update: shadow.getElementById("afupdate"),
+      bg: shadow.getElementById("afbg"),
+      bgamb: shadow.getElementById("afbgamb")
     };
 
     // 渲染组件自检：缺组件时直接告诉用户要重新加载，而不是让公式悄悄变成源码
@@ -1011,10 +1046,53 @@
     } catch { /* 后台可能刚被回收 */ }
   }
 
+  /* ---------------- 自定义背景 ---------------- */
+
+  const BG_KEY = "af_bg";
+
+  /** 把 storage 里的背景配置应用到面板：内容区清晰图 + 四周同图虚化 */
+  async function applyBg() {
+    if (!ui || !ui.wrap) return;
+    let bg = null;
+    try {
+      const o = await chrome.storage.local.get(BG_KEY);
+      bg = o[BG_KEY];
+    } catch { /* ignore */ }
+
+    const wrap = ui.wrap;
+    const layer = ui.bg;
+    const amb = ui.bgamb;
+    if (!bg || !bg.enabled || !bg.image) {
+      wrap.dataset.bg = "0";
+      if (layer) { layer.hidden = true; layer.style.backgroundImage = ""; }
+      if (amb) { amb.hidden = true; amb.style.backgroundImage = ""; }
+      return;
+    }
+
+    const url = `url("${bg.image}")`;
+    const x = bg.focal && Number.isFinite(bg.focal.x) ? bg.focal.x : 50;
+    const y = bg.focal && Number.isFinite(bg.focal.y) ? bg.focal.y : 50;
+    wrap.dataset.bg = "1";
+    wrap.style.setProperty("--bg-pos", `${x}% ${y}%`);
+    wrap.style.setProperty("--bg-blur", `${bg.blur == null ? 28 : bg.blur}px`);
+    wrap.style.setProperty("--bg-amb", String(bg.ambient == null ? 0.55 : bg.ambient));
+    wrap.style.setProperty("--bg-scrim-a", String(bg.scrim == null ? 0.85 : bg.scrim));
+    if (layer) { layer.hidden = false; layer.style.backgroundImage = url; }
+    if (amb) { amb.hidden = false; amb.style.backgroundImage = url; }
+  }
+
+  // 设置页改完背景，已打开的面板即时生效
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[BG_KEY]) applyBg();
+    });
+  } catch { /* ignore */ }
+
   function ensure() {
     // 宿主节点被页面脚本移除、或从未创建时都要重建，否则面板会"消失且唤不回"
     if (!host || !host.isConnected) build();
     ui.wrap.hidden = false;
+    applyBg();
     refreshUpdate();
   }
 

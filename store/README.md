@@ -11,6 +11,7 @@ store/
    ├─ panel-math.png        1280×800 数学题·LaTeX 渲染
    ├─ panel-expert.png      1280×800 专家模式·五段式讲解
    ├─ panel-update.png      1280×800 发现新版本提示条
+   ├─ panel-bg.png          1280×800 自定义背景
    ├─ panel-chem.png        1280×800 化学题·化学方程式
    ├─ panel-code.png        1280×800 编程题·代码高亮
    ├─ panel-dark.png        1280×800 悬浮窗·深色·思考过程折叠
@@ -21,7 +22,7 @@ store/
 
 上传产物在 `dist/`：
 
-- `dist/answerfloat-1.3.2.zip` —— 商店上传包（manifest + src + icons + vendor），约 424 KB
+- `dist/answerfloat-1.3.2.zip` —— 商店上传包（manifest + src + icons + vendor），约 429 KB
 - `dist/unpacked/` —— 同内容的目录版，用于本地「加载解压缩的扩展」验收
 
 ## 提交步骤（Edge 加载项）

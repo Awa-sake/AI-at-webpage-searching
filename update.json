@@ -1,6 +1,6 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "date": "2026-12-13",
-  "notes": "专家模式改为分区标签页（考点/知识点/详解/易错/延伸），可点标签切换；更新源改用 Pages + jsDelivr 兜底。",
+  "notes": "新增自定义背景（智能裁切 + 边缘虚化 + 可读性遮罩）；专家模式五段改为固定标签（考点解析/知识点呈现/详细解答/易错点与验证/延伸）。",
   "url": "https://github.com/Awa-sake/AI-at-webpage-searching/releases/latest"
 }

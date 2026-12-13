@@ -16,22 +16,26 @@ const DEFAULTS = {
   cacheDays: 7,
   defaultMode: "auto",
   expertMode: false,
-  expertMaxTokens: 16384,  expertPrompt:
-    "你是资深教师，正在给学生做「专家级精讲」。严格按下面的 Markdown 结构输出，" +
-    "每一节都要有实质内容，不要空标题。\n\n" +
-    "## 一、考点定位\n" +
-    "列出本题涉及的知识点（1-4 个），每个写成「名称：一句话说明它是什么」；" +
-    "再用一句话说明本题为什么考它、属于记忆/理解/应用/分析中的哪一层。\n\n" +
-    "## 二、知识点讲解\n" +
-    "对每个知识点给出：定义或公式、成立条件、常见变形或易混点、一个最小例子。\n\n" +
+  expertMaxTokens: 16384,
+  expertPrompt:
+    "你是资深教师，正在给学生做「专家级精讲」。\n" +
+    "输出必须严格使用下面五个二级标题，标题文字一字不改、顺序不变、不要增加或删除任何小节：" +
+    "「## 一、考点解析」「## 二、知识点呈现」「## 三、详细解答」「## 四、易错点与验证」「## 五、延伸」。\n" +
+    "不要用一级标题，不要在标题里加其他修饰词，每个标题下都要有实质内容，不允许空标题。\n\n" +
+    "## 一、考点解析\n" +
+    "列出本题涉及的考点（1-4 条），每条写成「名称：一句话说明它是什么」；" +
+    "最后用一句话点明本题考查的层次（记忆/理解/应用/分析）以及为什么这样判断。\n\n" +
+    "## 二、知识点呈现\n" +
+    "逐个展开上一条列出的知识点：定义或公式、成立条件、常见变形或易混点，并各配一个最小例子。\n\n" +
     "## 三、详细解答\n" +
-    "分步骤推导。每一步写清「依据（用了哪个知识点或公式）」和「中间结果」，最后给出答案并加粗。\n\n" +
+    "分步骤推导。每一步单独一行，写清「依据（用了哪个知识点或公式）」和「中间结果」；" +
+    "最后一行用加粗给出最终答案。\n\n" +
     "## 四、易错点与验证\n" +
-    "列出 2-3 个典型错误及错在哪；再用另一种方法或代入检验答案。\n\n" +
+    "先列 2-3 个典型错误，逐条说明错在哪；再用另一种方法或代入数值检验答案，明确写出检验结果。\n\n" +
     "## 五、延伸\n" +
-    "一句话点出这道题的变式方向，不展开。\n\n" +
-    "要求：所有公式用 LaTeX（行内 $...$，独立 $$...$$）；不要复述题干；" +
-    "不确定的地方明确说明缺什么，不要编造。",
+    "用一到两句话点出这道题的变式方向（改条件、换问法、加参数），不展开推导。\n\n" +
+    "其他要求：公式一律用 LaTeX（行内 $...$，独立 $$...$$）；不要复述题干；" +
+    "信息不足时在对应小节里直接说明缺什么，不要编造。",
   systemPrompt:
     "你是答题助手。先给最终答案，再给不超过 4 条要点。" +
     "选择题输出「答案：X」并一句话说明为什么排除其他项；判断题输出「答案：对/错」。" +
@@ -448,6 +452,122 @@ async function saveExpert() {
   log(`已保存专家模式：${$("expertMode").checked ? "默认开启" : "默认关闭"} · max_tokens ${$("expertMaxTokens").value}`);
 }
 
+/* ---------------- 自定义背景 ---------------- */
+
+const BG_KEY = "af_bg";
+const BG_DEFAULTS = { enabled: true, blur: 28, ambient: 0.55, scrim: 0.85 };
+
+function loadImageEl(src) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => rej(new Error("图片解码失败"));
+    im.src = src;
+  });
+}
+
+/**
+ * 智能裁切：缩到 48×48 用亮度梯度（Sobel 近似）算显著区重心，
+ * 作为 background-position 焦点，避免把主体裁掉。
+ */
+function computeFocal(img) {
+  const S = 48;
+  const c = document.createElement("canvas");
+  c.width = S; c.height = S;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(img, 0, 0, S, S);
+  const d = ctx.getImageData(0, 0, S, S).data;
+  const lum = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+
+  let sx = 0, sy = 0, sw = 0;
+  for (let y = 1; y < S - 1; y++) {
+    for (let x = 1; x < S - 1; x++) {
+      const i = (y * S + x) * 4;
+      const gx = lum(i + 4) - lum(i - 4);
+      const gy = lum(i + S * 4) - lum(i - S * 4);
+      const e = Math.sqrt(gx * gx + gy * gy);
+      if (e > 24) { sx += x * e; sy += y * e; sw += e; }
+    }
+  }
+  if (!sw) return { x: 50, y: 50 };
+  const x = Math.min(85, Math.max(15, Math.round((sx / sw) / S * 100)));
+  const y = Math.min(85, Math.max(15, Math.round((sy / sw) / S * 100)));
+  return { x, y };
+}
+
+async function processBgFile(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImageEl(url);
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+
+    const focal = computeFocal(img);
+    let q = 0.82;
+    let dataUrl = canvas.toDataURL("image/jpeg", q);
+    while (dataUrl.length > 2.5 * 1024 * 1024 * 1.34 && q > 0.5) {
+      q -= 0.1;
+      dataUrl = canvas.toDataURL("image/jpeg", q);
+    }
+    const prev = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || {};
+    const bg = {
+      ...BG_DEFAULTS,
+      ...prev,
+      enabled: true,
+      image: dataUrl,
+      focal,
+      w, h,
+      bytes: Math.round(dataUrl.length * 0.75),
+      ts: Date.now()
+    };
+    await chrome.storage.local.set({ [BG_KEY]: bg });
+    return bg;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function loadBg() {
+  const bg = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || null;
+  $("bgEnabled").checked = !bg || bg.enabled !== false;
+  $("bgBlur").value = bg?.blur ?? BG_DEFAULTS.blur;
+  $("bgAmbient").value = bg?.ambient ?? BG_DEFAULTS.ambient;
+  $("bgScrim").value = bg?.scrim ?? BG_DEFAULTS.scrim;
+  const prev = $("bgPreview");
+  if (bg?.image) {
+    prev.style.backgroundImage = `url("${bg.image}")`;
+    prev.style.backgroundPosition = `${bg.focal?.x ?? 50}% ${bg.focal?.y ?? 50}%`;
+    $("bgHint").textContent =
+      `已设置 · ${bg.w}×${bg.h} · 约 ${Math.round((bg.bytes || 0) / 1024)} KB · 焦点 ${bg.focal?.x ?? 50}%/${bg.focal?.y ?? 50}%`;
+  } else {
+    prev.style.backgroundImage = "";
+    $("bgHint").textContent = "未设置背景";
+  }
+  return bg;
+}
+
+async function saveBg() {
+  const cur = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || {};
+  if (!cur.image) {
+    log("还没有选择图片，先点「选择图片」上传一张。");
+    return;
+  }
+  const bg = {
+    ...cur,
+    enabled: $("bgEnabled").checked,
+    blur: Math.max(0, Math.min(80, Number($("bgBlur").value) || 0)),
+    ambient: Math.max(0, Math.min(1, Number($("bgAmbient").value) || 0)),
+    scrim: Math.max(0, Math.min(1, Number($("bgScrim").value) || 0))
+  };
+  await chrome.storage.local.set({ [BG_KEY]: bg });
+  log(`背景设置已保存 · 模糊 ${bg.blur}px · 氛围 ${bg.ambient} · 遮罩 ${bg.scrim}${bg.enabled ? "" : "（已停用）"}`);
+}
+
 /* ---------------- 缓存 ---------------- */
 
 async function refreshCacheStat() {
@@ -533,6 +653,27 @@ $("btnProbeRender").addEventListener("click", async () => {
 });
 
 $("btnSaveBrowser").addEventListener("click", saveBrowser);
+
+// 自定义背景
+$("bgFile").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  $("bgHint").textContent = "处理中…";
+  try {
+    const bg = await processBgFile(f);
+    await loadBg();
+    log(`背景已设置 · ${bg.w}×${bg.h} · 约 ${Math.round(bg.bytes / 1024)} KB · 焦点 ${bg.focal.x}%/${bg.focal.y}%`);
+  } catch (err) {
+    $("bgHint").textContent = "处理失败";
+    log(`背景处理失败：${err.message}`);
+  }
+});
+$("btnSaveBg").addEventListener("click", saveBg);
+$("btnRemoveBg").addEventListener("click", async () => {
+  await chrome.storage.local.remove(BG_KEY);
+  await loadBg();
+  log("已移除背景");
+});
 $("btnSaveUpdate").addEventListener("click", saveUpdate);
 $("btnCheckUpdate").addEventListener("click", doCheckUpdate);
 $("btnClearSkip").addEventListener("click", async () => {
