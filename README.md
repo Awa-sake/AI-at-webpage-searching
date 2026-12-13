@@ -7,7 +7,7 @@ Edge / Chromium 扩展（Manifest V3）。在网页上选中或框选一道题�
 
 ![悬浮窗](store/screenshots/panel-light.png)
 
-**当前版本 v1.5.0** · 权限仅 4 项（`storage` `contextMenus` `activeTab` `scripting`）· 包体约 429 KB
+**当前版本 v1.5.0** · [English](README.en.md) · 权限仅 4 项（`storage` `contextMenus` `activeTab` `scripting`）· 包体约 429 KB
 
 ---
 
