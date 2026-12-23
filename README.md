@@ -7,7 +7,7 @@ Edge / Chromium 扩展（Manifest V3）。在网页上选中或框选一道题�
 
 ![悬浮窗](store/screenshots/panel-light.png)
 
-**当前版本 v1.6.0** · [English](README.en.md) · 权限仅 4 项（`storage` `contextMenus` `activeTab` `scripting`）· 包体约 429 KB
+**当前版本 v1.7.0** · [English](README.en.md) · 权限 5 项（`storage` `contextMenus` `activeTab` `scripting` `unlimitedStorage`）· 包体约 435 KB
 
 ---
 
@@ -21,7 +21,7 @@ Edge / Chromium 扩展（Manifest V3）。在网页上选中或框选一道题�
 | 化学式 | mhchem，`\ce{2H2 + O2 -> 2H2O}` 渲染成标准方程式 |
 | 代码高亮 | highlight.js（30+ 语言），深浅主题跟随系统 |
 | 专家模式 | 考点解析 → 知识点呈现 → 详细解答 → 易错点与验证 → 延伸，**五个分区标签切换** |
-| 自定义背景 | 上传图片，自动找焦点裁切铺满答案区，四周同图虚化做氛围光 |
+| 自定义背景 | 支持静态图、GIF/WebP/APNG 动图与静音循环视频；自动找焦点裁切铺满答案区，四周同素材虚化做氛围光 |
 | 结果缓存 | 同题命中缓存秒回，带「重新生成」 |
 | 更新自检 | 从镜像源比对版本，面板提示「升级 / 忽略」，只提示不自动安装 |
 
@@ -161,17 +161,24 @@ python relay/relay.py          # http://127.0.0.1:8787
 
 ## 自定义背景
 
-配置页 →「外观 · 自定义背景」上传一张图：
+配置页 →「外观 · 自定义背景」可上传**图片、动图或视频**：
 
-| 处理 | 做法 |
+| 素材 | 处理方式 |
 |---|---|
-| 智能裁切 | 缩到 48×48，用亮度梯度（Sobel 近似）算显著区重心作为 `background-position` 焦点 |
-| 铺满 | `cover` + 焦点定位，填满题目截图以下的内容区 |
-| 边缘虚化 | 同图放大 8% + `blur()` + 提饱和铺底，`.wrap` 的 `overflow:hidden` 形成氛围光 |
-| 可读性 | 图上盖遮罩（默认 0.85，可调）+ 正文轻微 `text-shadow` |
-| 体积 | 长边压到 ≤1600px、JPEG 0.82，超 2.5 MB 自动降质量；只存本机 |
+| 静态图（JPG/PNG/…） | 长边压到 ≤1600px、JPEG 0.82；超 2.5 MB 自动降质量 |
+| 动图（GIF / WebP / APNG） | **原样保存**（不转码，保留动画），CSS `background-image` 自动循环播放 |
+| 视频（MP4 / WebM，Chromium 支持的编码） | **原样保存**；面板用两个 `<video>`（清晰层 + 虚化氛围层）播放，`autoplay` + `loop` + `muted` + `playsinline`，无控件、**强制静音（muted + volume=0），不会出声** |
 
-可调：边缘虚化（0–80px）、氛围强度（0–1）、文字遮罩（0–1）。保存后已打开的面板即时生效。
+其他处理：
+
+| 项 | 做法 |
+|---|---|
+| 智能裁切 | 静态图 / 动图 / 视频首帧缩到 48×48，用亮度梯度算显著区重心作为焦点；`cover` 铺满 |
+| 边缘虚化 | 同素材放大 8% + `blur()` + 提饱和铺底，`.wrap` 的 `overflow:hidden` 形成氛围光 |
+| 可读性 | 素材上盖遮罩（默认 0.85，可调）+ 正文轻微 `text-shadow` |
+| 存储 | 只存本机 `chrome.storage.local`；动图 ≤12 MB、视频 ≤15 MB、静态图 ≤25 MB；为此申请了 `unlimitedStorage` |
+
+可调：边缘虚化（0–80px）、氛围强度（0–1）、文字遮罩（0–1）。保存后已打开的面板即时生效；停用或移除时视频会暂停并释放。
 
 ![自定义背景](store/screenshots/panel-bg.png)
 

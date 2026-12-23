@@ -466,17 +466,26 @@ function loadImageEl(src) {
   });
 }
 
-/**
- * 智能裁切：缩到 48×48 用亮度梯度（Sobel 近似）算显著区重心，
- * 作为 background-position 焦点，避免把主体裁掉。
- */
-function computeFocal(img) {
-  const S = 48;
-  const c = document.createElement("canvas");
-  c.width = S; c.height = S;
-  const ctx = c.getContext("2d");
-  ctx.drawImage(img, 0, 0, S, S);
-  const d = ctx.getImageData(0, 0, S, S).data;
+function readAsDataUrl(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result || ""));
+    fr.onerror = () => rej(new Error("文件读取失败"));
+    fr.readAsDataURL(file);
+  });
+}
+
+/** 背景素材类型：video（视频）/ animated（GIF/WebP/APNG 动图）/ image（静态图） */
+function bgKindOf(file) {
+  const t = String(file.type || "").toLowerCase();
+  const n = String(file.name || "").toLowerCase();
+  if (t.startsWith("video/") || /\.(mp4|webm|ogv|mov|m4v)$/.test(n)) return "video";
+  if (t === "image/gif" || t === "image/apng" || t === "image/webp" || /\.(gif|apng|webp)$/.test(n)) return "animated";
+  return "image";
+}
+
+/** 从 48×48 的像素里算显著区重心（亮度梯度 Sobel 近似） */
+function focalFromData(d, S) {
   const lum = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
 
   let sx = 0, sy = 0, sw = 0;
@@ -495,7 +504,117 @@ function computeFocal(img) {
   return { x, y };
 }
 
+/** 智能裁切：缩到 48×48 用亮度梯度算显著区重心，作为 background-position 焦点 */
+function computeFocal(img) {
+  const S = 48;
+  const c = document.createElement("canvas");
+  c.width = S; c.height = S;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(img, 0, 0, S, S);
+  return focalFromData(ctx.getImageData(0, 0, S, S).data, S);
+}
+
+/** 视频：读首帧尺寸 + 用首帧算焦点（解码失败则回退居中） */
+async function videoMeta(dataUrl) {
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  try {
+    await new Promise((res, rej) => {
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; res(); } };
+      v.onloadedmetadata = done;
+      v.onloadeddata = done;
+      v.onerror = () => { if (!settled) { settled = true; rej(new Error("视频解码失败（格式或编码不受支持）")); } };
+      setTimeout(done, 5000);
+      v.src = dataUrl;
+      v.load();
+    });
+    const w = v.videoWidth || 0;
+    const h = v.videoHeight || 0;
+    if (!w || !h) return { focal: { x: 50, y: 50 }, w: 0, h: 0 };
+    let focal = { x: 50, y: 50 };
+    if (v.readyState < 2) {
+      await new Promise((res) => {
+        let done = false;
+        const finish = () => { if (!done) { done = true; res(); } };
+        v.addEventListener("loadeddata", finish, { once: true });
+        setTimeout(finish, 1500);
+      });
+    }
+    if (v.readyState >= 2) {
+      try {
+        const S = 48;
+        const c = document.createElement("canvas");
+        c.width = S; c.height = S;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(v, 0, 0, S, S);
+        focal = focalFromData(ctx.getImageData(0, 0, S, S).data, S);
+      } catch { /* 取帧失败就用居中 */ }
+    }
+    return { focal, w, h };
+  } finally {
+    v.removeAttribute("src");
+    v.load();
+  }
+}
+
+const BG_MAX_ANIMATED = 12 * 1024 * 1024; // 动图原样保存（保留动画），上限 12MB
+const BG_MAX_VIDEO = 15 * 1024 * 1024;    // 视频原样保存，上限 15MB
+const BG_MAX_STATIC = 25 * 1024 * 1024;   // 静态图会压到长边 ≤1600 / JPEG
+
 async function processBgFile(file) {
+  const kind = bgKindOf(file);
+  const prev = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || {};
+  const base = { ...BG_DEFAULTS, ...prev, enabled: true, ts: Date.now() };
+
+  if (kind === "video") {
+    if (file.size > BG_MAX_VIDEO) {
+      throw new Error(`视频过大（${(file.size / 1048576).toFixed(1)} MB），请压到 ${BG_MAX_VIDEO / 1048576} MB 以内`);
+    }
+    const dataUrl = await readAsDataUrl(file);
+    const meta = await videoMeta(dataUrl);
+    const bg = {
+      ...base,
+      kind: "video",
+      video: dataUrl,
+      mime: file.type || "video/mp4",
+      image: "",
+      focal: meta.focal,
+      w: meta.w,
+      h: meta.h,
+      bytes: Math.round(dataUrl.length * 0.75)
+    };
+    await chrome.storage.local.set({ [BG_KEY]: bg });
+    return bg;
+  }
+
+  if (kind === "animated") {
+    if (file.size > BG_MAX_ANIMATED) {
+      throw new Error(`动图过大（${(file.size / 1048576).toFixed(1)} MB），请压到 ${BG_MAX_ANIMATED / 1048576} MB 以内`);
+    }
+    const dataUrl = await readAsDataUrl(file);
+    const img = await loadImageEl(dataUrl);
+    const bg = {
+      ...base,
+      kind: "animated",
+      image: dataUrl,
+      mime: file.type || "image/gif",
+      video: "",
+      focal: computeFocal(img),
+      w: img.naturalWidth || img.width,
+      h: img.naturalHeight || img.height,
+      bytes: Math.round(dataUrl.length * 0.75)
+    };
+    await chrome.storage.local.set({ [BG_KEY]: bg });
+    return bg;
+  }
+
+  // 静态图：压缩成 JPEG
+  if (file.size > BG_MAX_STATIC) {
+    throw new Error(`图片过大（${(file.size / 1048576).toFixed(1)} MB），请压到 ${BG_MAX_STATIC / 1048576} MB 以内`);
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImageEl(url);
@@ -514,16 +633,15 @@ async function processBgFile(file) {
       q -= 0.1;
       dataUrl = canvas.toDataURL("image/jpeg", q);
     }
-    const prev = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || {};
     const bg = {
-      ...BG_DEFAULTS,
-      ...prev,
-      enabled: true,
+      ...base,
+      kind: "image",
       image: dataUrl,
+      mime: "image/jpeg",
+      video: "",
       focal,
       w, h,
-      bytes: Math.round(dataUrl.length * 0.75),
-      ts: Date.now()
+      bytes: Math.round(dataUrl.length * 0.75)
     };
     await chrome.storage.local.set({ [BG_KEY]: bg });
     return bg;
@@ -539,22 +657,44 @@ async function loadBg() {
   $("bgAmbient").value = bg?.ambient ?? BG_DEFAULTS.ambient;
   $("bgScrim").value = bg?.scrim ?? BG_DEFAULTS.scrim;
   const prev = $("bgPreview");
-  if (bg?.image) {
-    prev.style.backgroundImage = `url("${bg.image}")`;
-    prev.style.backgroundPosition = `${bg.focal?.x ?? 50}% ${bg.focal?.y ?? 50}%`;
-    $("bgHint").textContent =
-      `已设置 · ${bg.w}×${bg.h} · 约 ${Math.round((bg.bytes || 0) / 1024)} KB · 焦点 ${bg.focal?.x ?? 50}%/${bg.focal?.y ?? 50}%`;
+  prev.innerHTML = "";
+  prev.style.backgroundImage = "";
+  const kind = bg?.kind || "image";
+  if (bg && (bg.video || bg.image)) {
+    const pos = `${bg.focal?.x ?? 50}% ${bg.focal?.y ?? 50}%`;
+    prev.style.backgroundPosition = pos;
+    const size = `${bg.w || "?"}×${bg.h || "?"}`;
+    const kb = Math.round((bg.bytes || 0) / 1024);
+    if (kind === "video" && bg.video) {
+      const v = document.createElement("video");
+      v.muted = true;
+      v.defaultMuted = true;
+      v.loop = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.setAttribute("muted", "");
+      v.setAttribute("playsinline", "");
+      v.preload = "auto";
+      v.src = bg.video;
+      v.style.cssText = `display:block;width:100%;height:100%;object-fit:cover;object-position:${pos};border-radius:9px;pointer-events:none`;
+      prev.appendChild(v);
+      v.play().catch(() => {});
+      $("bgHint").textContent = `已设置 · 视频 ${size} · 约 ${kb} KB · 静音循环播放`;
+    } else {
+      prev.style.backgroundImage = `url("${bg.image}")`;
+      const label = kind === "animated" ? "动图" : "图片";
+      $("bgHint").textContent = `已设置 · ${label} ${size} · 约 ${kb} KB · 焦点 ${bg.focal?.x ?? 50}%/${bg.focal?.y ?? 50}%`;
+    }
   } else {
-    prev.style.backgroundImage = "";
-    $("bgHint").textContent = "未设置背景";
+    $("bgHint").textContent = "未设置背景（支持图片 / 动图 / 视频）";
   }
   return bg;
 }
 
 async function saveBg() {
   const cur = (await chrome.storage.local.get(BG_KEY))[BG_KEY] || {};
-  if (!cur.image) {
-    log("还没有选择图片，先点「选择图片」上传一张。");
+  if (!cur.image && !cur.video) {
+    log("还没有选择素材，先点「选择图片 / 视频」上传一个。");
     return;
   }
   const bg = {
@@ -565,7 +705,8 @@ async function saveBg() {
     scrim: Math.max(0, Math.min(1, Number($("bgScrim").value) || 0))
   };
   await chrome.storage.local.set({ [BG_KEY]: bg });
-  log(`背景设置已保存 · 模糊 ${bg.blur}px · 氛围 ${bg.ambient} · 遮罩 ${bg.scrim}${bg.enabled ? "" : "（已停用）"}`);
+  const kindLabel = { video: "视频（静音循环）", animated: "动图", image: "图片" }[bg.kind || "image"] || "图片";
+  log(`背景设置已保存 · ${kindLabel} · 模糊 ${bg.blur}px · 氛围 ${bg.ambient} · 遮罩 ${bg.scrim}${bg.enabled ? "" : "（已停用）"}`);
 }
 
 /* ---------------- 缓存 ---------------- */
@@ -662,7 +803,7 @@ $("bgFile").addEventListener("change", async (e) => {
   try {
     const bg = await processBgFile(f);
     await loadBg();
-    log(`背景已设置 · ${bg.w}×${bg.h} · 约 ${Math.round(bg.bytes / 1024)} KB · 焦点 ${bg.focal.x}%/${bg.focal.y}%`);
+    log(`背景已设置 · ${({ video: "视频（静音循环）", animated: "动图", image: "图片" }[bg.kind || "image"])} · ${bg.w}×${bg.h} · 约 ${Math.round(bg.bytes / 1024)} KB · 焦点 ${bg.focal.x}%/${bg.focal.y}%`);
   } catch (err) {
     $("bgHint").textContent = "处理失败";
     log(`背景处理失败：${err.message}`);

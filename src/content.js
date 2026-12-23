@@ -754,9 +754,16 @@
   }
   .bg[hidden] { display: none !important; }
   .bg::after {
-    content: ""; position: absolute; inset: 0;
+    content: ""; position: absolute; inset: 0; z-index: 1;
     background: var(--af-bg); opacity: var(--bg-scrim-a, .85);
   }
+  /* 视频背景：静音、循环、无控件，cover + 焦点定位 */
+  .bgvideo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: var(--bg-pos, 50% 50%);
+    display: block; pointer-events: none;
+  }
+  .bgvideo[hidden] { display: none !important; }
   /* 有背景时给正文加一点投影，进一步保证可读性 */
   .wrap[data-bg="1"] .out { text-shadow: 0 1px 2px rgba(255,255,255,.6); }
   @media (prefers-color-scheme: dark) {
@@ -1096,9 +1103,9 @@
         </div>
         <div class="warnbar" id="afwarn" hidden></div>
         <div class="updatebar" id="afupdate" hidden></div>
-        <div class="bgambient" id="afbgamb" hidden></div>
+        <div class="bgambient" id="afbgamb" hidden><video class="bgvideo" id="afbgambvideo" muted loop playsinline preload="auto"></video></div>
         <div class="content">
-          <div class="bg" id="afbg" hidden></div>
+          <div class="bg" id="afbg" hidden><video class="bgvideo" id="afbgvideo" muted loop playsinline preload="auto"></video></div>
           <div class="out" id="out">
             <div class="empty" id="empty">
               <h3>把题目交给我</h3>
@@ -1145,7 +1152,9 @@
       warn: shadow.getElementById("afwarn"),
       update: shadow.getElementById("afupdate"),
       bg: shadow.getElementById("afbg"),
-      bgamb: shadow.getElementById("afbgamb")
+      bgamb: shadow.getElementById("afbgamb"),
+      bgvideo: shadow.getElementById("afbgvideo"),
+      bgambvideo: shadow.getElementById("afbgambvideo")
     };
 
     // 渲染组件自检：缺组件时直接告诉用户要重新加载，而不是让公式悄悄变成源码
@@ -1425,7 +1434,21 @@
 
   const BG_KEY = "af_bg";
 
-  /** 把 storage 里的背景配置应用到面板：内容区清晰图 + 四周同图虚化 */
+  /** 停掉并清空背景视频（切回图片 / 停用 / 移除时调用） */
+  function stopBgVideos() {
+    for (const v of [ui && ui.bgvideo, ui && ui.bgambvideo]) {
+      if (!v) continue;
+      try { v.pause(); } catch { /* ignore */ }
+      if (v.getAttribute("src")) { v.removeAttribute("src"); v.load(); }
+      v.hidden = true;
+    }
+  }
+
+  /**
+   * 把 storage 里的背景配置应用到面板：
+   * - image / animated：CSS background-image（GIF/WebP/APNG 自动播放动画）
+   * - video：两个静音循环的 <video>（清晰层 + 虚化氛围层），无控件、无声音
+   */
   async function applyBg() {
     if (!ui || !ui.wrap) return;
     let bg = null;
@@ -1437,14 +1460,15 @@
     const wrap = ui.wrap;
     const layer = ui.bg;
     const amb = ui.bgamb;
-    if (!bg || !bg.enabled || !bg.image) {
+    const hasMedia = !!(bg && (bg.video || bg.image));
+    if (!bg || !bg.enabled || !hasMedia) {
       wrap.dataset.bg = "0";
       if (layer) { layer.hidden = true; layer.style.backgroundImage = ""; }
       if (amb) { amb.hidden = true; amb.style.backgroundImage = ""; }
+      stopBgVideos();
       return;
     }
 
-    const url = `url("${bg.image}")`;
     const x = bg.focal && Number.isFinite(bg.focal.x) ? bg.focal.x : 50;
     const y = bg.focal && Number.isFinite(bg.focal.y) ? bg.focal.y : 50;
     wrap.dataset.bg = "1";
@@ -1452,6 +1476,36 @@
     wrap.style.setProperty("--bg-blur", `${bg.blur == null ? 28 : bg.blur}px`);
     wrap.style.setProperty("--bg-amb", String(bg.ambient == null ? 0.55 : bg.ambient));
     wrap.style.setProperty("--bg-scrim-a", String(bg.scrim == null ? 0.85 : bg.scrim));
+
+    const isVideo = !!(bg.video && (bg.kind === "video" || !bg.image));
+    if (isVideo) {
+      for (const v of [ui.bgvideo, ui.bgambvideo]) {
+        if (!v) continue;
+        v.hidden = false;
+        // 强制静音：muted 属性 + 属性值 + volume=0，且不渲染任何控件
+        v.muted = true;
+        v.defaultMuted = true;
+        v.volume = 0;
+        v.loop = true;
+        v.playsInline = true;
+        v.setAttribute("muted", "");
+        v.setAttribute("playsinline", "");
+        v.setAttribute("loop", "");
+        v.removeAttribute("controls");
+        if (v.getAttribute("src") !== bg.video) {
+          v.src = bg.video;
+          v.load();
+        }
+        const p = v.play();
+        if (p && p.catch) p.catch(() => { /* 自动播放被拦截时保持首帧 */ });
+      }
+      if (layer) { layer.hidden = false; layer.style.backgroundImage = ""; }
+      if (amb) { amb.hidden = false; amb.style.backgroundImage = ""; }
+      return;
+    }
+
+    stopBgVideos();
+    const url = `url("${bg.image}")`;
     if (layer) { layer.hidden = false; layer.style.backgroundImage = url; }
     if (amb) { amb.hidden = false; amb.style.backgroundImage = url; }
   }

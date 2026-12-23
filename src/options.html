@@ -260,16 +260,16 @@
   <!-- 4. 外观 -->
   <section class="card">
     <h2>外观 · 自定义背景</h2>
-    <p class="sub">上传一张图：自动找焦点裁切铺满答案区；四周用同一张图虚化做氛围光，文字底下自动加遮罩保证可读。</p>
+    <p class="sub">上传一张图或一段视频：自动找焦点裁切铺满答案区；四周用同一素材虚化做氛围光，文字底下自动加遮罩保证可读。视频静音循环播放，不会有声音。</p>
     <div class="grid">
       <label class="f">
-        <span>选择图片</span>
-        <input id="bgFile" type="file" accept="image/*">
-        <small id="bgHint">未设置背景</small>
+        <span>选择图片 / 视频</span>
+        <input id="bgFile" type="file" accept="image/*,video/*">
+        <small id="bgHint">未设置背景（支持 JPG/PNG/GIF/WebP/APNG 与 MP4/WebM 视频，静音循环）</small>
       </label>
       <div class="f">
         <span>预览</span>
-        <div id="bgPreview" style="height:96px;border:1px solid var(--line);border-radius:10px;background-size:cover;background-position:center;background-color:var(--soft2)"></div>
+        <div id="bgPreview" style="height:96px;border:1px solid var(--line);border-radius:10px;background-size:cover;background-position:center;background-color:var(--soft2);overflow:hidden"></div>
       </div>
       <label class="f">
         <span>边缘虚化（px）</span>
@@ -291,7 +291,7 @@
       <button class="primary" id="btnSaveBg">保存背景设置</button>
       <button id="btnRemoveBg">移除背景</button>
     </div>
-    <div class="note">图片只存在本机（<code>chrome.storage.local</code>），会压到长边 ≤1600px、JPEG 0.82。</div>
+    <div class="note">素材只存在本机（<code>chrome.storage.local</code>）：静态图压到长边 ≤1600px / JPEG 0.82；GIF / WebP / APNG 与视频原样保存以保留动画，视频上限 15 MB、动图上限 12 MB。</div>
   </section>
 
   <!-- 5. 更新 -->

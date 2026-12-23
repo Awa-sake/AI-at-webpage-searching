@@ -1,6 +1,6 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "date": "2026-12-23",
-  "notes": "专家模式标签页改版：顶层固定五段，知识点呈现与详细解答带下拉菜单（知识点/小问 ABCD），标签条新增可拖动滑块。",
+  "notes": "自定义背景支持 GIF/WebP/APNG 动图与 MP4/WebM 视频：自动裁切铺满、边缘同素材虚化、静音循环播放，绝不出声。",
   "url": "https://github.com/Awa-sake/AI-at-webpage-searching/releases/latest"
 }

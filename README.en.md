@@ -9,7 +9,7 @@ own API key, done. No server to deploy.
 
 ![Panel](store/screenshots/panel-light.png)
 
-**v1.6.0** · 4 permissions only (`storage` `contextMenus` `activeTab` `scripting`) · ~429 KB
+**v1.7.0** · 5 permissions (`storage` `contextMenus` `activeTab` `scripting` `unlimitedStorage`) · ~435 KB
 
 [简体中文](README.md) | English
 
@@ -25,7 +25,7 @@ own API key, done. No server to deploy.
 | Chemistry | mhchem — `\ce{2H2 + O2 -> 2H2O}` becomes a proper equation |
 | Code highlighting | highlight.js (30+ languages), light/dark follows the system |
 | Expert mode | 考点解析 → 知识点呈现 → 详细解答 → 易错点与验证 → 延伸, shown as **five switchable tabs** |
-| Custom background | upload an image; auto focal-crop fills the answer area, the same image is blurred around the edges as ambient light |
+| Custom background | static image, animated GIF/WebP/APNG, or muted looping video; auto focal-crop fills the answer area and the same media is blurred around the edges |
 | Result cache | repeat questions return instantly, with a "regenerate" button |
 | Update check | compares versions against a mirror, offers "upgrade / ignore" — never auto-installs |
 
@@ -171,17 +171,24 @@ The answer always has **five top-level tabs**; extra sub-headings never become t
 
 ## Custom background
 
-Settings → **Appearance · Custom background** → upload an image:
+Settings → **Appearance · Custom background** accepts an image, an animated image, or a video:
+
+| Media | Handling |
+|---|---|
+| Static image (JPG/PNG/…) | long side ≤1600px, JPEG 0.82, auto-degrades above 2.5 MB |
+| Animated image (GIF / WebP / APNG) | **stored as-is** (no re-encode, animation preserved), played by CSS `background-image` |
+| Video (MP4 / WebM, Chromium-supported codecs) | **stored as-is**; two `<video>` elements (sharp layer + blurred ambient layer), `autoplay` + `loop` + `muted` + `playsinline`, no controls, **forced mute (muted + volume=0), never any sound** |
+
+Other processing:
 
 | Step | Implementation |
 |---|---|
-| Smart crop | downscale to 48×48, compute the luminance-gradient (Sobel-ish) centroid as the `background-position` focal point |
-| Fill | `cover` + focal point fills the answer area below the question screenshot |
-| Edge blur | same image scaled 8% + `blur()` + saturation boost behind the panel; `overflow:hidden` produces the ambient glow |
-| Readability | scrim over the image (default 0.85, adjustable) plus a subtle `text-shadow` |
-| Size | long side ≤1600px, JPEG 0.82, auto-degrades above 2.5 MB; stored locally only |
+| Smart crop | first frame / image downscaled to 48×48, luminance-gradient centroid used as the focal point; `cover` fills the area |
+| Edge blur | same media scaled 8% + `blur()` + saturation boost behind the panel; `overflow:hidden` produces the ambient glow |
+| Readability | scrim over the media (default 0.85, adjustable) plus a subtle `text-shadow` |
+| Storage | local `chrome.storage.local` only; animated ≤12 MB, video ≤15 MB, static ≤25 MB; `unlimitedStorage` permission added for this |
 
-Adjustable: blur (0–80px), ambient strength (0–1), scrim (0–1). Changes apply live to open panels.
+Adjustable: blur (0–80px), ambient strength (0–1), scrim (0–1). Changes apply live to open panels; disabling or removing pauses and releases the videos.
 
 ![Custom background](store/screenshots/panel-bg.png)
 
