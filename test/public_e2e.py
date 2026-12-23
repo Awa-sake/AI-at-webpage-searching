@@ -135,7 +135,7 @@ def main():
     ws_page.call("Page.navigate", {"url": PAGE})
     time.sleep(2.2)
     ans2 = ask(ws_page)
-    hits = [k for k in ("考点定位", "知识点讲解", "详细解答", "易错点", "延伸") if k in ans2]
+    hits = [k for k in ("考点解析", "知识点呈现", "详细解答", "易错点", "延伸") if k in ans2]
     check("五段结构齐全", len(hits) >= 4, f"{hits}")
     check("专家答案有公式",
           (eval_js(ws_page, HOST + ".querySelectorAll('#afanswer .katex').length") or 0) > 0)

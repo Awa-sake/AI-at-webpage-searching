@@ -9,7 +9,7 @@ own API key, done. No server to deploy.
 
 ![Panel](store/screenshots/panel-light.png)
 
-**v1.5.0** · 4 permissions only (`storage` `contextMenus` `activeTab` `scripting`) · ~429 KB
+**v1.6.0** · 4 permissions only (`storage` `contextMenus` `activeTab` `scripting`) · ~429 KB
 
 [简体中文](README.md) | English
 
@@ -150,23 +150,24 @@ Implementation notes:
 
 ## Expert mode
 
-Fixed five-section output, displayed as **tabs**:
+The answer always has **five top-level tabs**; extra sub-headings never become tabs:
 
-| Tab | Content |
-|---|---|
-| 1. 考点解析 (exam points) | 1–4 points (name + one-line description) and the cognitive level |
-| 2. 知识点呈现 (knowledge) | definition/formula, conditions, common variants, a minimal example |
-| 3. 详细解答 (solution) | step-by-step, each step states the basis and the intermediate result |
-| 4. 易错点与验证 (pitfalls) | 2–3 typical mistakes plus an independent verification |
-| 5. 延伸 (extension) | one or two sentences on variations |
+| Tab | Content | Sub-menu |
+|---|---|---|
+| 1. 考点解析 (exam points) | 1–4 points + the cognitive level | — |
+| 2. 知识点呈现 (knowledge) | definition/formula, conditions, variants, example | arrow opens the knowledge-point list |
+| 3. 详细解答 (solution) | step-by-step, each step states the basis and the result | arrow opens sub-questions A/B/C/D |
+| 4. 易错点与验证 (pitfalls) | typical mistakes + an independent verification | — |
+| 5. 延伸 (extension) | one or two sentences on variations | — |
 
+- the arrow on **知识点呈现 / 详细解答** opens a dropdown listing the knowledge points / sub-questions; pick one to view it
+- the tab bar scrolls horizontally and has a **draggable slider**; the active tab scrolls into view automatically
 - during streaming it follows the section being written, then returns to tab 1
-- the copy button copies **all five sections**, not the active tab
-- the prompt is fully editable; default `max_tokens = 16384` (reasoning models need headroom)
+- the copy button copies **all five sections**, including every knowledge point and sub-question
+- the prompt is editable; default max_tokens = 16384
 
-![Expert mode](store/screenshots/panel-expert.png)
-
----
+![Expert mode · knowledge dropdown](store/screenshots/panel-expert.png)
+![Expert mode · sub-questions dropdown](store/screenshots/panel-expert-solution.png)
 
 ## Custom background
 

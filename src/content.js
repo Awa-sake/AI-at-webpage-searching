@@ -80,61 +80,288 @@
   let activeSec = 0;          // 当前选中的分区
   let userPickedTab = false;  // 用户手动点过标签后，不再自动跟随
   let lastAnswerText = "";    // 完整答案原文，供复制/重渲染
+  let activeSub = {};         // 每个分区当前选中的子项：{ key: index }
+  let openMenu = null;        // 当前展开的下拉菜单：分区 key 或 null
 
-  /** 按 ## / ### 标题切段；不足 2 段返回 null（不显示标签） */
-  function splitSections(text) {
-    const re = /^#{2,3}\s+(.+)$/gm;
-    const marks = [];
-    let m;
-    while ((m = re.exec(text))) marks.push({ idx: m.index, title: m[1].trim(), len: m[0].length });
-    if (marks.length < 2) return null;
+  // 顶层只认这五个分区；模型换名字或多写小标题都不会变成顶层标签
+  const SECTION_DEFS = [
+    { key: "points",    label: "考点解析",     re: /考点|考查点|考什么/ },
+    { key: "knowledge", label: "知识点呈现",   re: /知识点|知识呈现|知识讲解|知识梳理|核心知识|知识/ },
+    { key: "solution",  label: "详细解答",     re: /详细解答|解答|解题|详解|求解过程/ },
+    { key: "pitfalls",  label: "易错点与验证", re: /易错|易混|验证|检验/ },
+    { key: "extension", label: "延伸",         re: /延伸|拓展|变式|举一反三/ }
+  ];
 
-    const out = [];
-    const pre = text.slice(0, marks[0].idx).trim();
-    if (pre) out.push({ title: "概述", body: pre });
-    for (let i = 0; i < marks.length; i++) {
-      const start = marks[i].idx + marks[i].len;
-      const end = i + 1 < marks.length ? marks[i + 1].idx : text.length;
-      out.push({ title: marks[i].title, body: text.slice(start, end).trim() });
-    }
-    return out.length >= 2 ? out : null;
+  /** 去掉标题前的序号 / 强调符号：「一、」「1.」「（1）」「**」 */
+  function cleanHeading(t) {
+    return String(t)
+      .replace(/^[\s#>*`]+|[\s*`]+$/g, "")
+      .replace(/^[（(]?[一二三四五六七八九十\dA-Da-d]+[)）、.．:：]\s*/, "")
+      .trim();
   }
 
-  /** 标签文字：去掉「一、」「1.」前缀，最多 8 个字 */
-  function shortTitle(t) {
-    const s = String(t)
-      .replace(/^[（(]?[一二三四五六七八九十]+[)）、.．]\s*/, "")
-      .replace(/^\d+[、.．)]\s*/, "")
-      .replace(/[:：].*$/, "")
-      .trim();
-    return (s || t).slice(0, 8);
+  /** 把模型写的标题归到五个规范分区之一；认不出返回 null */
+  function canonicalKey(title) {
+    const t = cleanHeading(title);
+    for (const d of SECTION_DEFS) if (d.re.test(t)) return d.key;
+    return null;
+  }
+
+  /** 从「**名称**：正文」或「名称：正文」里拆出标题与正文 */
+  function extractItemTitle(rest) {
+    const r = String(rest || "").trim();
+    let m = r.match(/^\*\*(.+?)\*\*\s*[:：]?\s*(.*)$/);
+    if (m) return { title: cleanHeading(m[1]), body: m[2] || "" };
+    m = r.match(/^([^：:，,。；;！？!?\n]{1,24})[：:]\s*(.*)$/);
+    if (m) return { title: cleanHeading(m[1]), body: m[2] || "" };
+    if (r.length <= 28) return { title: cleanHeading(r), body: "" };
+    return { title: cleanHeading(r).slice(0, 16), body: r };
+  }
+
+  /** 子标题（### / ####）→ 子项 */
+  function splitBySubHeadings(body) {
+    const lines = body.split(/\r?\n/);
+    const heads = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^\s{0,3}(#{3,6})\s+(.+?)\s*$/);
+      if (m) heads.push({ line: i, level: m[1].length, title: m[2].trim() });
+    }
+    if (heads.length < 2) return null;
+    const minL = Math.min(...heads.map((h) => h.level));
+    const top = heads.filter((h) => h.level === minL);
+    if (top.length < 2) return null;
+    const intro = lines.slice(0, top[0].line).join("\n").trim();
+    const items = top.map((h, i) => {
+      const start = h.line + 1;
+      const end = i + 1 < top.length ? top[i + 1].line : lines.length;
+      const info = extractItemTitle(cleanHeading(h.title));
+      const rest = lines.slice(start, end).join("\n").trim();
+      return { title: info.title, body: [info.body, rest].filter(Boolean).join("\n").trim() };
+    });
+    return { intro, items };
+  }
+
+  /** 编号 / 圈号 / 字母标号 → 子项（只取最外层缩进） */
+  function splitByMarkers(body, kinds) {
+    const lines = body.split(/\r?\n/);
+    const res = [];
+    for (const kind of kinds) {
+      if (kind === "num") res.push(/^(\s{0,3})(?:\d+[.、)）](?!\d)|[（(]\d+[)）])\s*(.*)$/);
+      else if (kind === "circle") res.push(/^(\s{0,3})[①②③④⑤⑥⑦⑧⑨⑩]\s*(.*)$/);
+      else if (kind === "letter") res.push(/^(\s{0,3})(?:[A-Da-d][.、)）](?!\w)|[（(][A-Da-d][)）])\s*(.*)$/);
+    }
+    if (!res.length) return null;
+    const hits = [];
+    for (let i = 0; i < lines.length; i++) {
+      for (const re of res) {
+        const m = lines[i].match(re);
+        if (m) { hits.push({ line: i, indent: m[1].length, rest: m[2] }); break; }
+      }
+    }
+    if (hits.length < 2) return null;
+    const minIndent = Math.min(...hits.map((h) => h.indent));
+    const top = hits.filter((h) => h.indent === minIndent);
+    if (top.length < 2) return null;
+    const intro = lines.slice(0, top[0].line).join("\n").trim();
+    const items = top.map((h, i) => {
+      const start = h.line + 1;
+      const end = i + 1 < top.length ? top[i + 1].line : lines.length;
+      const info = extractItemTitle(h.rest);
+      const rest = lines.slice(start, end).join("\n").trim();
+      return { title: info.title, body: [info.body, rest].filter(Boolean).join("\n").trim() };
+    });
+    return { intro, items };
+  }
+
+  /** 知识点呈现：### 子标题 → 编号/圈号列表 → 粗体命名的无序列表 */
+  function splitKnowledge(body) {
+    let p = splitBySubHeadings(body);
+    if (p && p.items.length >= 2) return p;
+    p = splitByMarkers(body, ["num", "circle"]);
+    if (p && p.items.length >= 2) return p;
+
+    const lines = body.split(/\r?\n/);
+    const hits = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^(\s{0,3})[-*•]\s+\*\*(.+?)\*\*\s*[:：]?\s*(.*)$/);
+      if (m) hits.push({ line: i, indent: m[1].length, title: m[2], rest: m[3] || "" });
+    }
+    if (hits.length < 2) return null;
+    const minIndent = Math.min(...hits.map((h) => h.indent));
+    const top = hits.filter((h) => h.indent === minIndent);
+    if (top.length < 2) return null;
+    const intro = lines.slice(0, top[0].line).join("\n").trim();
+    const items = top.map((h, i) => {
+      const start = h.line + 1;
+      const end = i + 1 < top.length ? top[i + 1].line : lines.length;
+      const rest = lines.slice(start, end).join("\n").trim();
+      return { title: cleanHeading(h.title), body: [h.rest, rest].filter(Boolean).join("\n").trim() };
+    });
+    return { intro, items };
+  }
+
+  /** 详细解答：### 子标题 → 编号/圈号 → 字母标号（多小问） */
+  function splitSolution(body) {
+    let p = splitBySubHeadings(body);
+    if (p && p.items.length >= 2) return p;
+    p = splitByMarkers(body, ["num", "circle"]);
+    if (p && p.items.length >= 2) return p;
+    p = splitByMarkers(body, ["letter"]);
+    if (p && p.items.length >= 2) return p;
+    return null;
+  }
+
+  function splitSubItems(body, kind) {
+    return kind === "knowledge" ? splitKnowledge(body) : splitSolution(body);
+  }
+
+  /**
+   * 解析专家答案：
+   * - 顶层只取五个规范分区，固定顺序；### 等子标题不作为顶层标签
+   * - 知识点呈现 / 详细解答 内部再拆子项（知识点 / 小问）
+   * 不足两个规范分区 → 返回 null（普通答案不显示标签）
+   */
+  function parseSections(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const heads = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^\s{0,3}(#{1,6})\s+(.+?)\s*$/);
+      if (m) heads.push({ line: i, level: m[1].length, title: m[2].trim() });
+    }
+    if (!heads.length) return null;
+
+    const canon = heads.filter((h) => canonicalKey(h.title));
+    if (canon.length < 2) return null;
+
+    // 顶层：优先 1~2 级里的规范标题；若模型全用 ###，取规范标题里的最小级别
+    let top = canon.filter((h) => h.level <= 2);
+    if (top.length < 2) {
+      const minL = Math.min(...canon.map((h) => h.level));
+      top = canon.filter((h) => h.level === minL);
+    }
+    if (top.length < 2) return null;
+
+    const pre = lines.slice(0, top[0].line).join("\n").trim();
+    const byKey = {};
+    const out = [];
+    for (let i = 0; i < top.length; i++) {
+      const h = top[i];
+      const start = h.line + 1;
+      const end = i + 1 < top.length ? top[i + 1].line : lines.length;
+      const body = lines.slice(start, end).join("\n").trim();
+      const key = canonicalKey(h.title);
+      if (!key) continue;
+      if (byKey[key]) { byKey[key].body += "\n\n" + body; continue; }
+      const def = SECTION_DEFS.find((d) => d.key === key);
+      const sec = { key, label: def.label, title: h.title, body, subs: [], intro: "" };
+      byKey[key] = sec;
+      out.push(sec);
+    }
+    if (out.length < 2) return null;
+
+    out.sort((a, b) =>
+      SECTION_DEFS.findIndex((d) => d.key === a.key) - SECTION_DEFS.findIndex((d) => d.key === b.key));
+    if (pre) out[0].body = pre + "\n\n" + out[0].body;
+
+    for (const s of out) {
+      if (s.key !== "knowledge" && s.key !== "solution") continue;
+      const parsed = splitSubItems(s.body, s.key);
+      if (parsed) { s.intro = parsed.intro || ""; s.subs = parsed.items; }
+    }
+    return out;
   }
 
   function renderAnswer(text, streaming) {
     lastAnswerText = text;
-    const secs = splitSections(text);
+    const secs = parseSections(text);
     if (!secs) {
       return mdToHtml(text) + (streaming ? `<span class="caret"></span>` : "");
     }
     // 流式时自动跟随最后一段；用户点过标签后固定在他选的那段
-    if (!userPickedTab) activeSec = streaming ? secs.length - 1 : Math.min(activeSec, secs.length - 1);
+    if (!userPickedTab) activeSec = streaming ? secs.length - 1 : 0;
     if (activeSec >= secs.length) activeSec = secs.length - 1;
     if (activeSec < 0) activeSec = 0;
+    const sec = secs[activeSec];
 
-    const tabs = secs.map((s, i) =>
-      `<button class="tab${i === activeSec ? " on" : ""}" data-tab="${i}" ` +
-      `title="${esc(s.title)}">${i + 1}. ${esc(shortTitle(s.title))}</button>`
-    ).join("");
+    const tabs = secs.map((s, i) => {
+      const on = i === activeSec;
+      const num = SECTION_DEFS.findIndex((d) => d.key === s.key) + 1;
+      const hasSub = s.subs && s.subs.length > 1;
+      const arrow = hasSub
+        ? `<button class="tab-arrow${openMenu === s.key ? " open" : ""}" data-menu="${s.key}" title="展开${esc(s.label)}" aria-label="展开${esc(s.label)}">` +
+          `<svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+        : "";
+      return `<span class="tabitem${on ? " on" : ""}${hasSub ? " has-arrow" : ""}">` +
+        `<button class="tab${on ? " on" : ""}" data-tab="${i}" title="${esc(s.title)}">${num}. ${esc(s.label)}</button>${arrow}</span>`;
+    }).join("");
 
+    // 子项（知识点 / 小问）：默认第一个；流式时跟随最后一个
+    const subs = sec.subs || [];
+    let subIdx = 0;
+    if (subs.length > 1) {
+      subIdx = activeSub[sec.key] || 0;
+      if (streaming && !userPickedTab) subIdx = subs.length - 1;
+      if (subIdx >= subs.length) subIdx = subs.length - 1;
+      // 注意：自动跟随不写回 activeSub，否则用户第一次点开标签会停在最后一项
+    }
+
+    let bodyHtml;
+    if (subs.length > 1) {
+      const sub = subs[subIdx];
+      const tag = sec.key === "solution" ? String.fromCharCode(65 + subIdx) : String(subIdx + 1);
+      bodyHtml = (sec.intro ? `<div class="subintro">${mdToHtml(sec.intro)}</div>` : "") +
+        `<div class="subhead"><span class="subtag">${tag}</span><span>${esc(sub.title || "")}</span></div>` +
+        mdToHtml(sub.body);
+    } else {
+      bodyHtml = mdToHtml(sec.body);
+    }
     const isLast = activeSec === secs.length - 1;
-    const body = mdToHtml(secs[activeSec].body) +
-      (streaming && isLast ? `<span class="caret"></span>` : "");
-    return `<div class="tabs">${tabs}</div><div class="tabpane">${body}</div>`;
+    if (streaming && isLast) bodyHtml += `<span class="caret"></span>`;
+
+    let menu = "";
+    if (openMenu) {
+      const ms = secs.find((s) => s.key === openMenu);
+      if (ms && ms.subs && ms.subs.length > 1) {
+        const items = ms.subs.map((sub, i) => {
+          const tag = ms.key === "solution" ? String.fromCharCode(65 + i) : String(i + 1);
+          const on = ms.key === sec.key && i === subIdx;
+          return `<button class="subitem${on ? " on" : ""}" data-sub="${i}">` +
+            `<span class="subtag">${tag}</span><span class="subtitle">${esc(sub.title || ("第 " + (i + 1) + " 项"))}</span></button>`;
+        }).join("");
+        menu = `<div class="submenu" role="menu"><div class="submenu-title">${esc(ms.label)} · 共 ${ms.subs.length} 项</div>${items}</div>`;
+      }
+    }
+
+    return `<div class="tabwrap">` +
+      `<div class="tabs">${tabs}</div>` +
+      `<div class="tabslider" hidden><div class="thumb"></div></div>` +
+      `${menu}</div>` +
+      `<div class="tabpane">${bodyHtml}</div>`;
   }
 
-  /** 让当前活动标签始终可见（标签多了会横向滚动） */
+  /** 更新标签条滑块（溢出时才显示） */
+  function updateTabSlider(root) {
+    const box = root || (ui && ui.out && ui.out.querySelector("#afanswer"));
+    if (!box) return;
+    const tabs = box.querySelector(".tabs");
+    const slider = box.querySelector(".tabslider");
+    if (!tabs || !slider) return;
+    const overflow = tabs.scrollWidth - tabs.clientWidth;
+    if (overflow <= 1) { slider.hidden = true; return; }
+    slider.hidden = false;
+    const thumb = slider.querySelector(".thumb");
+    const trackW = slider.clientWidth;
+    const thumbW = Math.max(22, Math.round(trackW * tabs.clientWidth / tabs.scrollWidth));
+    const maxLeft = Math.max(0, trackW - thumbW);
+    const ratio = tabs.scrollLeft / overflow;
+    thumb.style.width = thumbW + "px";
+    thumb.style.transform = `translateX(${Math.round(maxLeft * ratio)}px)`;
+  }
+
+  /** 让当前活动标签始终可见，并同步滑块 */
   function scrollActiveTabIntoView() {
-    const bar = ui && ui.out && ui.out.querySelector("#afanswer .tabs");
+    const box = ui && ui.out && ui.out.querySelector("#afanswer");
+    const bar = box && box.querySelector(".tabs");
     const on = bar && bar.querySelector(".tab.on");
     if (!bar || !on) return;
     const left = on.offsetLeft;
@@ -143,20 +370,22 @@
     else if (right > bar.scrollLeft + bar.clientWidth) {
       bar.scrollLeft = right - bar.clientWidth + 6;
     }
+    updateTabSlider(box);
   }
 
   /** 复制用：把**所有分区**拼成纯文本（不是只复制当前标签页） */
-  function fullAnswerText() {    if (!lastAnswerText) {
+  function fullAnswerText() {
+    if (!lastAnswerText) {
       const ans = ui.out.querySelector("#afanswer");
       return ans ? ans.innerText : ui.out.innerText;
     }
     const d = document.createElement("div");
-    const secs = splitSections(lastAnswerText);
+    const secs = parseSections(lastAnswerText);
     if (!secs) {
       d.innerHTML = mdToHtml(lastAnswerText);
     } else {
       d.innerHTML = secs
-        .map((s) => `<div>${esc(s.title)}</div>` + mdToHtml(s.body))
+        .map((s) => `<div>${esc(s.label)}</div>` + mdToHtml(s.body))
         .join("");
     }
     return d.innerText;
@@ -612,25 +841,84 @@
   }
   @keyframes af-blink { 50% { opacity: 0; } }
 
-  /* 分区标签（sheet 式）：专家模式把五段拆成可切换的标签页 */
+  /* 分区标签（sheet 式）：顶层固定五段，子项走下拉菜单 */
+  .tabwrap { position: relative; margin-bottom: 8px; border-bottom: 1px solid var(--af-line); padding-bottom: 7px; }
   .tabs {
-    display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px;
-    border-bottom: 1px solid var(--af-line); margin-bottom: 8px;
+    display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px;
     scrollbar-width: none;
   }
   .tabs::-webkit-scrollbar { display: none; }
+  .tabitem { display: inline-flex; flex: 0 0 auto; align-items: stretch; }
   .tab {
     flex: 0 0 auto; font: inherit; font-size: 11px; line-height: 1;
     padding: 5px 9px; border-radius: 999px; cursor: pointer;
     border: 1px solid var(--af-line); background: transparent; color: var(--af-muted);
     transition: color .12s, border-color .12s, background .12s;
+    white-space: nowrap;
+  }
+  .tabitem.has-arrow .tab {
+    border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-width: 0;
   }
   .tab:hover { color: var(--af-fg); border-color: var(--af-accent); }
   .tab.on {
     color: #fff; font-weight: 600; border-color: transparent;
     background: linear-gradient(135deg, var(--af-accent), var(--af-accent-2));
   }
-  .tab .n { opacity: .65; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .tab-arrow {
+    display: inline-flex; align-items: center; justify-content: center;
+    font: inherit; padding: 0 6px; cursor: pointer; color: var(--af-muted);
+    border: 1px solid var(--af-line); border-left: 0;
+    border-radius: 0 999px 999px 0; background: transparent;
+    transition: color .12s, border-color .12s, background .12s;
+  }
+  .tab-arrow:hover, .tab-arrow.open { color: var(--af-accent); border-color: var(--af-accent); }
+  .tabitem.on .tab-arrow {
+    color: #fff; border-color: transparent;
+    background: linear-gradient(135deg, var(--af-accent), var(--af-accent-2));
+  }
+  .tab-arrow svg { transition: transform .15s; }
+  .tab-arrow.open svg { transform: rotate(180deg); }
+
+  /* 标签条滑块：标签溢出时出现，可拖动 */
+  .tabslider {
+    position: relative; height: 5px; margin: 3px 2px 0; border-radius: 999px;
+    background: var(--af-soft2); cursor: pointer; touch-action: none;
+  }
+  .tabslider[hidden] { display: none !important; }
+  .tabslider .thumb {
+    position: absolute; top: 0; left: 0; height: 5px; min-width: 22px; border-radius: 999px;
+    background: linear-gradient(90deg, var(--af-accent), var(--af-accent-2)); opacity: .75;
+    cursor: grab; will-change: transform;
+  }
+  .tabslider .thumb:active { cursor: grabbing; opacity: 1; }
+
+  /* 子项下拉菜单（知识点 / 小问） */
+  .submenu {
+    position: absolute; left: 0; right: 0; top: calc(100% - 4px); z-index: 30;
+    background: var(--af-bg); border: 1px solid var(--af-line); border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, .22); padding: 6px;
+    max-height: 260px; overflow-y: auto;
+  }
+  .submenu-title { font-size: 10.5px; color: var(--af-muted); padding: 2px 6px 5px; }
+  .subitem {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    font: inherit; font-size: 12px; line-height: 1.35; padding: 7px 8px; border-radius: 8px;
+    border: 0; background: transparent; color: var(--af-fg); cursor: pointer;
+  }
+  .subitem:hover { background: var(--af-soft); }
+  .subitem.on { background: color-mix(in srgb, var(--af-accent) 12%, transparent); color: var(--af-accent); font-weight: 600; }
+  .subitem .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subtag {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 4px; border-radius: 6px;
+    font-size: 10.5px; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg, var(--af-accent), var(--af-accent-2));
+  }
+  .subhead {
+    display: flex; align-items: center; gap: 7px; margin: 0 0 8px;
+    font-size: 13px; font-weight: 650; color: var(--af-fg);
+  }
+  .subintro { margin-bottom: 8px; }
   .tabpane { animation: af-fade .12s ease-out; }
   @keyframes af-fade { from { opacity: .55; } }
 
@@ -923,24 +1211,111 @@
     });
     ui.btnAuto.addEventListener("click", () => autoAsk());
 
-    // 缓存命中后的「重新生成」/ 错误提示里的重试 / 分区标签切换
+    // 分区标签：切换 / 子项菜单 / 滑块 / 重新生成
+    const rerenderTabs = (scrollTop) => {
+      const box = ui.out.querySelector("#afanswer");
+      if (!box || !lastAnswerText) return;
+      box.innerHTML = renderAnswer(lastAnswerText, streaming);
+      highlightCode(box);
+      scrollActiveTabIntoView();
+      if (scrollTop) ui.out.scrollTop = 0;
+    };
+
     ui.out.addEventListener("click", (e) => {
+      const arrow = e.target.closest("[data-menu]");
+      if (arrow) {
+        const key = arrow.dataset.menu;
+        openMenu = openMenu === key ? null : key;
+        userPickedTab = true;
+        const secs = parseSections(lastAnswerText);
+        const idx = secs ? secs.findIndex((s) => s.key === key) : -1;
+        if (idx >= 0) activeSec = idx;
+        rerenderTabs(false);
+        return;
+      }
       const tab = e.target.closest("[data-tab]");
       if (tab) {
         activeSec = Number(tab.dataset.tab) || 0;
         userPickedTab = true;
-        const box = ui.out.querySelector("#afanswer");
-        if (box && lastAnswerText) {
-          box.innerHTML = renderAnswer(lastAnswerText, streaming);
-          highlightCode(box);
-          scrollActiveTabIntoView();
-          ui.out.scrollTop = 0;
+        openMenu = null;
+        rerenderTabs(true);
+        return;
+      }
+      const sub = e.target.closest("[data-sub]");
+      if (sub) {
+        const secs = parseSections(lastAnswerText);
+        const sec = secs && secs[activeSec];
+        if (sec && sec.subs && sec.subs.length) {
+          activeSub[sec.key] = Number(sub.dataset.sub) || 0;
+          userPickedTab = true;
+          openMenu = null;
+          rerenderTabs(true);
         }
         return;
       }
       const t = e.target.closest("[data-regen]");
       if (t && lastAsk) ask(lastAsk.mode, lastAsk.image, true);
     });
+
+    // 点菜单外面收起下拉
+    shadow.addEventListener("click", (e) => {
+      if (!openMenu) return;
+      if (e.target.closest && e.target.closest(".tabwrap")) return;
+      openMenu = null;
+      rerenderTabs(false);
+    }, true);
+
+    // 标签条滑块：拖动 / 点击轨道
+    ui.out.addEventListener("pointerdown", (e) => {
+      const slider = e.target.closest(".tabslider");
+      if (!slider) return;
+      const tabs = slider.parentElement && slider.parentElement.querySelector(".tabs");
+      if (!tabs) return;
+      const overflow = tabs.scrollWidth - tabs.clientWidth;
+      if (overflow <= 1) return;
+      const rect = slider.getBoundingClientRect();
+      const thumb = slider.querySelector(".thumb");
+      const thumbW = thumb ? thumb.getBoundingClientRect().width : 22;
+      const maxLeft = Math.max(1, rect.width - thumbW);
+      const startX = e.clientX;
+      let startRatio = tabs.scrollLeft / overflow;
+      if (!e.target.closest(".thumb")) {
+        const x = e.clientX - rect.left - thumbW / 2;
+        startRatio = Math.max(0, Math.min(1, x / maxLeft));
+        tabs.scrollLeft = startRatio * overflow;
+        updateTabSlider();
+      }
+      const move = (ev) => {
+        const ratio = Math.max(0, Math.min(1, startRatio + (ev.clientX - startX) / maxLeft));
+        tabs.scrollLeft = ratio * overflow;
+        updateTabSlider();
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", up, true);
+        window.removeEventListener("pointercancel", up, true);
+      };
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("pointercancel", up, true);
+      e.preventDefault();
+    });
+
+    // 标签条滚轮横向滚动
+    ui.out.addEventListener("wheel", (e) => {
+      const tabs = e.target.closest && e.target.closest(".tabs");
+      if (!tabs || tabs.scrollWidth <= tabs.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        tabs.scrollLeft += e.deltaY;
+        updateTabSlider();
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    // 标签条滚动时同步滑块
+    ui.out.addEventListener("scroll", (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains("tabs")) updateTabSlider();
+    }, true);
 
     // 粘贴截图（Win+Shift+S 后 Ctrl+V），以及拖入图片文件
     ui.wrap.addEventListener("pointerdown", () => ui.wrap.focus());
@@ -1174,6 +1549,8 @@
     activeSec = 0;
     userPickedTab = false;
     lastAnswerText = "";
+    activeSub = {};
+    openMenu = null;
 
     const st = await checkConfigured();
     if (!st.configured) {
@@ -1291,6 +1668,7 @@
             `<div class="status" style="margin-bottom:6px">来自缓存<button class="mini" data-regen="1">重新生成</button></div>` +
             renderAnswer(acc, false);
           highlightCode(box);
+          scrollActiveTabIntoView();
         } else {
           // 流式期间自动跟随最后一段；结束后回到第 1 段，符合「sheet1 先看」的直觉
           if (!userPickedTab) activeSec = 0;

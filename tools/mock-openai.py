@@ -75,22 +75,49 @@ def pick_answer(user_text: str) -> str:
 
 
 EXPERT = (
-    "## 一、考点定位\n"
+    "## 一、考点解析\n"
     "- 二次函数：形如 $y=ax^2+bx+c$ 的函数，图像是抛物线。\n"
     "- 判别式：$\\Delta=b^2-4ac$，决定实根个数。\n"
     "本题属于「应用」层，考的是把条件翻译成判别式。\n\n"
-    "## 二、知识点讲解\n"
-    "定义：$\\Delta>0$ 有两个不等实根；$\\Delta=0$ 重根；$\\Delta<0$ 无实根。\n"
+    "## 二、知识点呈现\n"
+    "### 1. 二次函数\n"
+    "定义：形如 $y=ax^2+bx+c$ 的函数，图像是抛物线。\n"
+    "最小例子：$y=x^2-5x+6$。\n\n"
+    "### 2. 判别式\n"
+    "定义：$\\Delta=b^2-4ac$，决定实根个数。\n"
     "常见变形：$x_1+x_2=-\\frac{b}{a}$，$x_1x_2=\\frac{c}{a}$。\n\n"
+    "### 3. 求根公式\n"
+    "公式：$x=\\frac{-b\\pm\\sqrt{\\Delta}}{2a}$。\n\n"
     "## 三、详细解答\n"
-    "1. 依据判别式，计算 $\\Delta=25-24=1>0$；\n"
-    "2. 由求根公式 $x=\\frac{5\\pm1}{2}$，得 $x_1=2, x_2=3$；\n"
-    "3. **答案：$x=2$ 或 $x=3$**。\n\n"
+    "### （1）求判别式\n"
+    "依据判别式，计算 $\\Delta=25-24=1>0$，所以有两个不等实根。\n\n"
+    "### （2）求两个根\n"
+    "由求根公式 $x=\\frac{5\\pm1}{2}$，得 $x_1=2$，$x_2=3$。\n\n"
+    "### （3）验证\n"
+    "代入 $x=2$：$2^2-5\\times2+6=0$，成立。\n\n"
     "## 四、易错点与验证\n"
     "- 忘记开方导致漏解；\n"
     "- 代入验证：$2^2-5\\times2+6=0$ ✔。\n\n"
     "## 五、延伸\n"
     "把常数项换成参数 $m$，讨论根的情况。\n"
+)
+
+
+ALIAS = (
+    "## 一、考点定位\n"
+    "本题考查找判别式与求根公式。\n\n"
+    "## 二、知识点讲解\n"
+    "1. **概念A**：这是概念 A 的定义。\n"
+    "2. **概念B**：这是概念 B 的定义。\n\n"
+    "## 三、详细解答\n"
+    "A. 第一问：由判别式得 $\\Delta=1$。\n"
+    "B. 第二问：由求根公式得 $x=2$ 或 $x=3$。\n\n"
+    "## 四、易错点与验证\n"
+    "忘记开方会漏解。\n\n"
+    "## 五、延伸\n"
+    "换参数讨论。\n\n"
+    "## 六、小结\n"
+    "额外小结不应成为第六个标签。\n"
 )
 
 
@@ -138,7 +165,10 @@ class H(BaseHTTPRequestHandler):
             elif m.get("role") == "user":
                 c = m.get("content")
                 user_text += (c if isinstance(c, str) else json.dumps(c, ensure_ascii=False))
-        text = EXPERT if "考点定位" in sys_prompt else pick_answer(user_text)
+        if any(k in sys_prompt for k in ("专家级精讲", "考点解析", "考点定位")):
+            text = ALIAS if "别名测试" in user_text else EXPERT
+        else:
+            text = pick_answer(user_text)
 
         if not req.get("stream"):
             self._json(200, {

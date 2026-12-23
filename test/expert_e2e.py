@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """专家模式回归：
-  A) 打开专家模式后，请求体里应带 max_tokens 与专家提示词（考点定位…）
+  A) 打开专家模式后，请求体里应带 max_tokens 与专家提示词（考点解析…）
   B) 答案应包含结构化小节
   C) 关闭专家模式后，请求体里不应再带专家提示词
 
@@ -111,8 +111,8 @@ def main():
         body = capture_request(ws_sw, 20)
     print(f"   请求体长度: {len(body)}")
     check("请求体带 max_tokens", '"max_tokens"' in body, body[:80])
-    check("请求体带专家提示词", "考点定位" in body, "")
-    check("请求体带知识点讲解", "知识点讲解" in body, "")
+    check("请求体带专家提示词", "考点解析" in body, "")
+    check("请求体带知识点呈现", "知识点呈现" in body, "")
 
     ans = ""
     for _ in range(240):
@@ -157,7 +157,7 @@ def main():
     if ws_sw2:
         body2 = capture_request(ws_sw2, 20)
     print(f"   请求体长度: {len(body2)}")
-    check("普通模式不带专家提示词", "考点定位" not in body2, body2[:80])
+    check("普通模式不带专家提示词", "考点解析" not in body2, body2[:80])
     check("普通模式不带 max_tokens", '"max_tokens"' not in body2, "")
 
     print()

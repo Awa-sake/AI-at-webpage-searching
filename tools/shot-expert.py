@@ -64,14 +64,31 @@ def main():
         time.sleep(0.5)
         ans = eval_js(ws, "(" + HOST + ".querySelector('#afanswer')||{innerText:''}).innerText") or ""
         status = eval_js(ws, HOST + ".getElementById('status').textContent") or ""
-        if "完成" in status and len(ans) > 400:
+        if "完成" in status and ans:
             break
     print(f"答案 {len(ans)} 字")
     time.sleep(0.8)
-    data = ws.call("Page.captureScreenshot", {"format": "png"}, timeout=60)["data"]
-    with open(OUT, "wb") as f:
-        f.write(base64.b64decode(data))
-    print("saved", os.path.relpath(OUT, ROOT), os.path.getsize(OUT), "bytes")
+
+    def snap(name):
+        data = ws.call("Page.captureScreenshot", {"format": "png"}, timeout=60)["data"]
+        path = os.path.join(ROOT, "store", "screenshots", name)
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(data))
+        print("saved", os.path.relpath(path, ROOT), os.path.getsize(path), "bytes")
+
+    # 知识点呈现：展开知识点下拉
+    eval_js(ws, HOST + ".querySelector('#afanswer .tab[data-tab=\"1\"]').click()")
+    time.sleep(0.4)
+    eval_js(ws, HOST + ".querySelector('#afanswer [data-menu=\"knowledge\"]').click()")
+    time.sleep(0.5)
+    snap("panel-expert.png")
+
+    # 详细解答：展开小问 ABCD 下拉
+    eval_js(ws, HOST + ".querySelector('#afanswer .tab[data-tab=\"2\"]').click()")
+    time.sleep(0.4)
+    eval_js(ws, HOST + ".querySelector('#afanswer [data-menu=\"solution\"]').click()")
+    time.sleep(0.5)
+    snap("panel-expert-solution.png")
     return 0
 
 
